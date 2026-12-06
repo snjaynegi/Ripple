@@ -9,7 +9,7 @@ A music and video player for Android, with live visualizers and a built-in sound
 **Music**
 - Plays every song on your phone, with lock-screen and notification controls
 - Queue: drag to reorder, swipe to remove
-- Six live visualizers that move with the music: Halo, Shoreline, Aurora, Cymatics, Rainfall and Ridgeline
+- Eight live visualizers that move with the music: Halo, Shoreline, Aurora, Rainfall, Ridgeline, Fireflies, Murmuration and Jellyfish
 
 **Sound**
 - 10-band equalizer with ready-made profiles: Bass boost, Pop, Rock, Hip-hop, EDM, Bollywood, Jazz, Classical, Movie and more

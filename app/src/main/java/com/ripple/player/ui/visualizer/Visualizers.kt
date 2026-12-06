@@ -48,18 +48,22 @@ enum class VisualizerKind(val title: String, val blurb: String) {
     HALO("Halo", "Spectrum ring around the album art; the beat sends out shockwaves."),
     SHORELINE("Shoreline", "Bass swells roll in as waves, break into foam and wash up the sand."),
     AURORA("Aurora", "Northern-light curtains shaped by the spectrum, flaring on every hit."),
-    CYMATICS("Cymatics", "Sand on a vibrating plate settles into the pattern of the music's pitch."),
     RAINFALL("Rainfall", "Each beat is a drop on a moonlit pond; real ripples cross and interfere."),
-    RIDGELINE("Ridgeline", "The last few seconds of the song as mountain ranges fading into dusk.");
+    RIDGELINE("Ridgeline", "The last few seconds of the song as mountain ranges fading into dusk."),
+    FIREFLIES("Fireflies", "A meadow of fireflies that slowly fall into step with the beat and flash together."),
+    MURMURATION("Murmuration", "A flock of starlings that swirls with the music and scatters from a hawk on big kicks."),
+    JELLYFISH("Jellyfish", "Glowing jellyfish in the deep sea, each pulsing to its own part of the sound.");
 
     /** [preview] scenes are lighter: they run several at once in the picker. */
     fun create(preview: Boolean): Scene = when (this) {
         HALO -> HaloScene(drawDisc = preview)
         SHORELINE -> ShorelineScene()
         AURORA -> AuroraScene(columns = if (preview) 60 else 110)
-        CYMATICS -> CymaticsScene(count = if (preview) 900 else 2600)
         RAINFALL -> RainfallScene(gridWidth = if (preview) 72 else 128)
         RIDGELINE -> RidgelineScene(rows = if (preview) 22 else 34)
+        FIREFLIES -> FirefliesScene(count = if (preview) 45 else 110)
+        MURMURATION -> MurmurationScene(count = if (preview) 180 else 450)
+        JELLYFISH -> JellyfishScene(count = if (preview) 4 else 7, snowCount = if (preview) 40 else 120)
     }
 
     companion object {
