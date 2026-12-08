@@ -1,6 +1,7 @@
 package com.ripple.player.playback
 
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
@@ -99,15 +100,33 @@ class PlaybackService : MediaSessionService() {
             // Songs without album art get Ripple's cover on the notification and lock screen.
             .setBitmapLoader(FallbackBitmapLoader(this, CacheBitmapLoader(DataSourceBitmapLoader(this))))
             .setCallback(object : MediaSession.Callback {
+                // The service is exported so the system can reach it. Only Ripple itself and
+                // controllers the system trusts (notification, lock screen, Bluetooth, Auto)
+                // may connect; any other app could otherwise drive playback and read the queue.
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult {
+                    val allowed = controller.packageName == packageName ||
+                        controller.isTrusted ||
+                        session.isMediaNotificationController(controller) ||
+                        session.isAutoCompanionController(controller) ||
+                        session.isAutomotiveController(controller)
+                    return if (allowed) MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+                    else MediaSession.ConnectionResult.reject()
+                }
+
+                // Songs come from the media library as content:// URIs; nothing else is played.
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> =
                     Futures.immediateFuture(
-                        mediaItems.map { item ->
-                            val uri = item.requestMetadata.mediaUri
-                            if (uri != null) item.buildUpon().setUri(uri).build() else item
+                        mediaItems.mapNotNull { item ->
+                            val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
+                            if (uri?.scheme == ContentResolver.SCHEME_CONTENT) item.buildUpon().setUri(uri).build()
+                            else null
                         }.toMutableList()
                     )
             })

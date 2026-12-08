@@ -193,12 +193,9 @@ fun TidelineHome(
         else -> "${plural(videos.size, "video")}  ·  ${plural(videos.map { it.folder }.distinct().size, "folder")}"
     }
 
-    val openVideo: (Uri, String) -> Unit = { uri, title ->
-        context.startActivity(
-            Intent(context, VideoPlayerActivity::class.java)
-                .setData(uri)
-                .putExtra(VideoPlayerActivity.EXTRA_TITLE, title)
-        )
+    // The player reads the title from the file itself.
+    val openVideo: (Uri, String) -> Unit = { uri, _ ->
+        context.startActivity(Intent(context, VideoPlayerActivity::class.java).setData(uri))
     }
 
     val pull = rememberPullToRefreshState()

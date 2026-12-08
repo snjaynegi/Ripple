@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.BroadcastReceiver
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -58,7 +59,6 @@ import java.util.Locale
 class VideoPlayerActivity : ComponentActivity() {
 
     companion object {
-        const val EXTRA_TITLE = "title"
         private const val MAX_SUBTITLE_BYTES = 10 * 1024 * 1024
         private const val ACTION_PIP_CONTROL = "com.ripple.player.PIP_CONTROL"
         private const val EXTRA_PIP_CONTROL = "control"
@@ -197,9 +197,11 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     private fun openVideo(intent: Intent) {
-        val uri = intent.data ?: run { finish(); return }
+        // This activity is exported for "Open with". Only content:// is played, and the title
+        // always comes from the file itself, never from whoever sent the intent.
+        val uri = intent.data?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT } ?: run { finish(); return }
         videoUri = uri
-        title.value = intent.getStringExtra(EXTRA_TITLE) ?: queryDisplayName(uri)?.substringBeforeLast('.') ?: "Video"
+        title.value = queryDisplayName(uri)?.substringBeforeLast('.') ?: "Video"
         subtitles.clear()
         userChoseOrientation = false
         autoSubtitleChecked = false
