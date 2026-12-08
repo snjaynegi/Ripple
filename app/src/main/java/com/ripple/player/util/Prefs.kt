@@ -33,10 +33,50 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("sub_auto", true)
         set(v) = sp.edit().putBoolean("sub_auto", v).apply()
 
-    /** Show clips shorter than 30 s (voice notes, ringtones) in the Songs list. */
-    var showShortClips: Boolean
-        get() = sp.getBoolean("short_clips", false)
-        set(v) = sp.edit().putBoolean("short_clips", v).apply()
+    /** The video watched most recently, for the home screen's resume dock. */
+    data class LastVideo(
+        val uri: String,
+        val title: String,
+        /** 0 once the video was watched to the end. */
+        val positionMs: Long,
+        val durationMs: Long,
+        /** Wall-clock time it was last watched. */
+        val at: Long,
+    )
+
+    fun lastVideo(): LastVideo? {
+        val uri = sp.getString("lv_uri", null) ?: return null
+        return LastVideo(
+            uri = uri,
+            title = sp.getString("lv_title", null) ?: "Video",
+            positionMs = sp.getLong("lv_pos", 0L),
+            durationMs = sp.getLong("lv_dur", 0L),
+            at = sp.getLong("lv_at", 0L),
+        )
+    }
+
+    fun saveLastVideo(v: LastVideo) {
+        sp.edit()
+            .putString("lv_uri", v.uri)
+            .putString("lv_title", v.title)
+            .putLong("lv_pos", v.positionMs)
+            .putLong("lv_dur", v.durationMs)
+            .putLong("lv_at", v.at)
+            .apply()
+    }
+
+    /** The song played most recently (MediaStore id, -1 = none), where it stopped, and when. */
+    val lastSongId: Long get() = sp.getLong("ls_id", -1L)
+    val lastSongPosition: Long get() = sp.getLong("ls_pos", 0L)
+    val lastSongAt: Long get() = sp.getLong("ls_at", 0L)
+
+    fun saveLastSong(id: Long, positionMs: Long) {
+        sp.edit()
+            .putLong("ls_id", id)
+            .putLong("ls_pos", positionMs)
+            .putLong("ls_at", System.currentTimeMillis())
+            .apply()
+    }
 
     /** Name of the chosen Now Playing visualizer. */
     var visualizer: String?

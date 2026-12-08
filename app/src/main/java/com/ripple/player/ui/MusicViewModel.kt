@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ComponentName
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -13,11 +16,18 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.ripple.player.data.AudioItem
+import com.ripple.player.data.Bloom
+import com.ripple.player.data.BloomAnalyzer
+import com.ripple.player.data.BloomStore
 import com.ripple.player.data.MediaRepository
 import com.ripple.player.data.VideoItem
 import com.ripple.player.playback.PlaybackService
 import com.ripple.player.ui.visualizer.VisualizerKind
 import com.ripple.player.util.Prefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.guava.await
@@ -37,6 +47,16 @@ data class NowPlayingState(
 }
 
 private const val SHORT_CLIP_MS = 30_000L
+
+/** Titles no person chose: hashes, UUIDs, WhatsApp and recorder file names. */
+private val MACHINE_NAME = Regex(
+    """^(?:[0-9a-f]{16,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-.*|(?:AUD|PTT)-\d{8}-WA\d+.*|REC\d{6,}.*|Voice\s?\d{3,}.*)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val FRAGMENT_FOLDERS = setOf(
+    "whatsapp audio", "whatsapp voice notes", "voice recorder", "recordings", "call", "call recordings", "callrecord",
+)
 
 data class QueueEntry(
     /** Position in the player's media item list (not the shuffled play order). */
@@ -71,6 +91,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             nowPlaying = readState(player)
+            if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                rememberLastSong(player)
+            }
             if (events.containsAny(
                     Player.EVENT_TIMELINE_CHANGED,
                     Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -92,40 +115,110 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private var allSongs: List<AudioItem> = emptyList()
+    /**
+     * Voice notes, short clips and files with machine-made names. They are kept out of the song
+     * list and shown together on the Fragments screen instead.
+     */
+    private val _fragments = MutableStateFlow<List<AudioItem>>(emptyList())
+    val fragments: StateFlow<List<AudioItem>> = _fragments
 
-    /** Clips under 30 s (voice notes, ringtones, WhatsApp audio) are hidden unless asked for. */
-    var showShortClips by mutableStateOf(prefs.showShortClips)
-        private set
-
-    var hiddenShortClips by mutableStateOf(0)
-        private set
-
-    fun toggleShortClips() {
-        val show = !showShortClips
-        showShortClips = show
-        prefs.showShortClips = show
-        applySongFilter()
-    }
-
-    private fun applySongFilter() {
-        // Duration 0 means MediaStore could not read it: keep those, they may be real songs.
-        val short = allSongs.filter { it.durationMs in 1 until SHORT_CLIP_MS }
-        hiddenShortClips = short.size
-        _songs.value = if (showShortClips) allSongs else allSongs - short.toSet()
-    }
+    private fun isFragment(s: AudioItem): Boolean =
+        // Duration 0 means MediaStore could not read it: those may be real songs, so length alone does not decide.
+        s.durationMs in 1 until SHORT_CLIP_MS ||
+            MACHINE_NAME.matches(s.title.trim()) ||
+            s.folder?.lowercase() in FRAGMENT_FOLDERS
 
     fun refresh() {
-        viewModelScope.launch {
-            loading = true
-            try {
-                allSongs = repository.loadAudio()
-                applySongFilter()
-                _videos.value = withKnownDurations(repository.loadVideos())
-            } finally {
-                loading = false
+        viewModelScope.launch { reload() }
+    }
+
+    suspend fun reload() {
+        loading = true
+        try {
+            val all = repository.loadAudio()
+            val (frag, real) = all.partition(::isFragment)
+            _songs.value = real
+            _fragments.value = frag
+            lastSong = all.firstOrNull { it.id == prefs.lastSongId }
+            startBlooms(real + frag)
+            _videos.value = withKnownDurations(repository.loadVideos())
+        } finally {
+            loading = false
+        }
+        probeMissingDurations()
+    }
+
+    // ---------- Song blooms ----------
+
+    private val bloomStore = BloomStore(app)
+
+    /** Measured blooms by song id; songs not measured yet are missing and draw a plain mark. */
+    val blooms = mutableStateMapOf<Long, Bloom>()
+
+    private var bloomJob: Job? = null
+
+    /** Loads saved blooms, then measures the rest one song at a time in the background (songs first). */
+    private fun startBlooms(all: List<AudioItem>) {
+        for (s in all) if (s.id !in blooms) bloomStore.get(s)?.let { blooms[s.id] = it }
+        val todo = all.filter { !bloomStore.isKnown(it) }
+        bloomJob?.cancel()
+        if (todo.isEmpty()) return
+        val context = getApplication<Application>()
+        bloomJob = viewModelScope.launch(Dispatchers.Default) {
+            for (s in todo) {
+                ensureActive()
+                val bloom = BloomAnalyzer.analyze(context, s.uri, s.durationMs)
+                bloomStore.put(s, bloom)
+                if (bloom != null) withContext(Dispatchers.Main) { blooms[s.id] = bloom }
             }
-            probeMissingDurations()
+        }
+    }
+
+    // ---------- Resume dock ----------
+
+    /** The song played last, if it is still on the device. */
+    var lastSong by mutableStateOf<AudioItem?>(null)
+        private set
+
+    var lastSongPositionMs by mutableLongStateOf(prefs.lastSongPosition)
+        private set
+
+    var lastSongAt by mutableLongStateOf(prefs.lastSongAt)
+        private set
+
+    var lastVideo by mutableStateOf(prefs.lastVideo())
+        private set
+
+    /** Bumped when the home screen comes back, so saved video progress is read again. */
+    var progressTick by mutableIntStateOf(0)
+        private set
+
+    fun onHomeResumed() {
+        lastVideo = prefs.lastVideo()
+        progressTick++
+    }
+
+    /** Fraction of a video already watched, or null if it has no saved position. */
+    fun videoProgress(v: VideoItem): Float? {
+        val pos = prefs.resumePosition(v.uri.toString())
+        return if (pos > 0 && v.durationMs > 0) (pos.toFloat() / v.durationMs).coerceIn(0f, 1f) else null
+    }
+
+    fun resumeLastSong() {
+        val s = lastSong ?: return
+        val list = if (s in _songs.value) _songs.value else _fragments.value
+        val index = list.indexOf(s).takeIf { it >= 0 } ?: return
+        playSongs(list, index, lastSongPositionMs)
+    }
+
+    private fun rememberLastSong(p: Player) {
+        val id = p.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val pos = p.currentPosition
+        prefs.saveLastSong(id, pos)
+        lastSongPositionMs = pos
+        lastSongAt = prefs.lastSongAt
+        if (lastSong?.id != id) {
+            lastSong = (_songs.value + _fragments.value).firstOrNull { it.id == id } ?: lastSong
         }
     }
 
@@ -147,9 +240,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun playSongs(list: List<AudioItem>, startIndex: Int) {
+    fun playSongs(list: List<AudioItem>, startIndex: Int, startPositionMs: Long = 0L) {
         val c = controller ?: return
-        c.setMediaItems(list.map { it.toMediaItem() }, startIndex, 0L)
+        c.setMediaItems(list.map { it.toMediaItem() }, startIndex, startPositionMs)
         c.prepare()
         c.play()
     }
@@ -267,6 +360,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         controller?.run {
+            if (currentMediaItem != null) rememberLastSong(this)
             removeListener(listener)
             release()
         }

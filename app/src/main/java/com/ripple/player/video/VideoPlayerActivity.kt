@@ -411,6 +411,12 @@ class VideoPlayerActivity : ComponentActivity() {
         if (hasFocus) goFullscreen()
     }
 
+    // Saved here too: the home screen resumes before this activity stops, and reads it at once.
+    override fun onPause() {
+        super.onPause()
+        saveProgress()
+    }
+
     override fun onStop() {
         super.onStop()
         player.pause()
@@ -421,8 +427,18 @@ class VideoPlayerActivity : ComponentActivity() {
         val uri = videoUri ?: return
         val pos = player.currentPosition
         val dur = player.duration
-        if (dur != C.TIME_UNSET && dur > 0 && pos > dur - 10_000) prefs.clearResumePosition(uri.toString())
+        val finished = dur != C.TIME_UNSET && dur > 0 && pos > dur - 10_000
+        if (finished) prefs.clearResumePosition(uri.toString())
         else if (pos > 5_000) prefs.saveResumePosition(uri.toString(), pos)
+        prefs.saveLastVideo(
+            Prefs.LastVideo(
+                uri = uri.toString(),
+                title = title.value,
+                positionMs = if (finished || pos <= 5_000) 0L else pos,
+                durationMs = if (dur == C.TIME_UNSET) 0L else dur.coerceAtLeast(0L),
+                at = System.currentTimeMillis(),
+            )
+        )
     }
 
     override fun onDestroy() {

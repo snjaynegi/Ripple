@@ -31,6 +31,10 @@ data class AudioItem(
     val durationMs: Long,
     /** From MediaStore (Android 11+); the player also reads the file's own tag. */
     val genre: String? = null,
+    /** Folder the file sits in ("Download", "WhatsApp Audio"), when MediaStore knows it. */
+    val folder: String? = null,
+    /** False when [artist] is only a stand-in (the folder name, or "Unknown artist"). */
+    val hasArtistTag: Boolean = true,
 ) {
     val artworkUri: Uri get() = ContentUris.withAppendedId(ALBUM_ART_BASE, albumId)
 
@@ -104,21 +108,24 @@ class MediaRepository(private val context: Context) {
             while (c.moveToNext()) {
                 val id = c.getLong(idCol)
                 val artist = c.getString(artistCol)
-                val folder = if (folderCol >= 0) c.getString(folderCol) else null
+                val folder = if (folderCol >= 0) c.getString(folderCol)?.takeIf { it.isNotBlank() } else null
+                val tagged = !artist.isNullOrBlank() && artist != "<unknown>"
                 items += AudioItem(
                     id = id,
                     uri = ContentUris.withAppendedId(collection, id),
                     title = c.getString(titleCol) ?: "Unknown",
                     // No artist tag: the folder ("WhatsApp Audio", "Download") says more than "Unknown artist".
                     artist = when {
-                        !artist.isNullOrBlank() && artist != "<unknown>" -> artist
-                        !folder.isNullOrBlank() -> folder
+                        tagged -> artist!!
+                        folder != null -> folder
                         else -> "Unknown artist"
                     },
                     album = c.getString(albumCol) ?: "",
                     albumId = c.getLong(albumIdCol),
                     durationMs = c.getLong(durCol),
                     genre = if (genreCol >= 0) c.getString(genreCol)?.takeIf { it.isNotBlank() } else null,
+                    folder = folder,
+                    hasArtistTag = tagged,
                 )
             }
         }
