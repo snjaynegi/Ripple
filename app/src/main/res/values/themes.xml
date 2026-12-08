@@ -1,9 +1,11 @@
 <resources>
-    <style name="Theme.Ripple" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Ripple.Base" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ripple_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+
+    <style name="Theme.Ripple" parent="Theme.Ripple.Base" />
 
     <style name="Theme.Ripple.Fullscreen">
         <item name="android:windowBackground">@android:color/black</item>

@@ -1,8 +1,17 @@
 package com.ripple.player.ui
 
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -82,6 +91,7 @@ private val DockShape = RoundedCornerShape(35.dp)
 internal fun ResumeDock(
     vm: MusicViewModel,
     videos: List<VideoItem>,
+    anchors: DockAnchors,
     onOpenNowPlaying: () -> Unit,
     onOpenVideo: (Uri, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -123,11 +133,12 @@ internal fun ResumeDock(
                     .shadow(18.dp, DockShape, ambientColor = Color.Black, spotColor = Color.Black)
                     .clip(DockShape)
                     .background(Color(0xFA1C1A28))
-                    .border(1.dp, Color(0xFF2E2A42), DockShape),
+                    .border(1.dp, Color(0xFF2E2A42), DockShape)
+                    .onGloballyPositioned { anchors.dock = it.boundsInRoot() },
             ) {
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { i ->
                     when (pages[i]) {
-                        DockPage.Song -> SongDockPage(vm, lastSong, onOpenNowPlaying)
+                        DockPage.Song -> SongDockPage(vm, lastSong, anchors, onOpenNowPlaying)
                         DockPage.Video -> lastVideo?.let { VideoDockPage(it, onOpenVideo) }
                     }
                 }
@@ -170,7 +181,12 @@ private fun DockDot(active: Boolean, color: Color, label: String, onClick: () ->
 }
 
 @Composable
-private fun SongDockPage(vm: MusicViewModel, lastSong: AudioItem?, onOpenNowPlaying: () -> Unit) {
+private fun SongDockPage(
+    vm: MusicViewModel,
+    lastSong: AudioItem?,
+    anchors: DockAnchors,
+    onOpenNowPlaying: () -> Unit,
+) {
     val np = vm.nowPlaying
     val live = np.hasItem
     if (!live && lastSong == null) return
@@ -194,25 +210,56 @@ private fun SongDockPage(vm: MusicViewModel, lastSong: AudioItem?, onOpenNowPlay
     val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val playing = live && np.isPlaying
 
+    // While a tapped song's cover is flying in, its spot here stays empty and the words wait;
+    // they settle in once it lands.
+    val arriving = anchors.flight != null
+    val textAlpha by animateFloatAsState(
+        if (arriving) 0f else 1f,
+        tween(if (arriving) 120 else 450),
+        label = "dockText",
+    )
+
     Row(
         Modifier
             .fillMaxSize()
             .clickable(onClickLabel = if (live) "Open now playing" else "Resume song") {
                 if (live) onOpenNowPlaying() else vm.resumeLastSong()
             }
+            .pointerInput(live) {
+                // Swiping up on the dock opens Now Playing too.
+                var dy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onDragEnd = { if (live && dy < -40f) onOpenNowPlaying() },
+                ) { change, amount ->
+                    dy += amount
+                    change.consume()
+                }
+            }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProgressRing(progress, playing) {
+        ProgressRing(progress, playing, anchors.landings) {
             SongBloom(
                 songId?.let { vm.blooms[it] },
                 artwork,
                 playing = playing,
-                modifier = Modifier.size(32.dp).clip(CircleShape),
+                modifier = Modifier
+                    .size(32.dp)
+                    .onGloballyPositioned { anchors.icon = it.boundsInRoot() }
+                    .alpha(if (arriving) 0f else 1f)
+                    .clip(CircleShape),
             )
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    alpha = textAlpha
+                    translationY = (1 - textAlpha) * 6.dp.toPx()
+                }
+        ) {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tide.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 if (live) "$artist · ${formatTime(position)} / ${formatTime(duration)}"
@@ -238,9 +285,21 @@ private fun SongDockPage(vm: MusicViewModel, lastSong: AudioItem?, onOpenNowPlay
     }
 }
 
-/** A ring that fills as the song plays, with a soft pulse while it is playing. */
+/**
+ * A ring that fills as the song plays, with a soft pulse while it is playing. Each time
+ * [landings] goes up a cyan wave spreads out from it: a tapped song has just arrived.
+ */
 @Composable
-private fun ProgressRing(progress: Float, playing: Boolean, content: @Composable () -> Unit) {
+private fun ProgressRing(progress: Float, playing: Boolean, landings: Int, content: @Composable () -> Unit) {
+    val flash = remember { Animatable(1f) }
+    val seen = remember { intArrayOf(landings) }
+    LaunchedEffect(landings) {
+        if (landings != seen[0]) {
+            seen[0] = landings
+            flash.snapTo(0f)
+            flash.animateTo(1f, tween(700, easing = LinearOutSlowInEasing))
+        }
+    }
     val pulse = if (playing) {
         rememberInfiniteTransition(label = "pulse").animateFloat(
             initialValue = 0f,
@@ -268,6 +327,14 @@ private fun ProgressRing(progress: Float, playing: Boolean, content: @Composable
                     Tide.Cyan.copy(alpha = 0.8f * (1 - t)),
                     radius = 16.dp.toPx() * (0.9f + 0.45f * t),
                     style = Stroke(1.dp.toPx()),
+                )
+            }
+            val f = flash.value
+            if (f < 1f) {
+                drawCircle(
+                    Tide.Cyan.copy(alpha = 0.75f * (1 - f)),
+                    radius = 16.dp.toPx() + 16.dp.toPx() * f,
+                    style = Stroke(3.dp.toPx() * (1 - f) + 1f),
                 )
             }
         }

@@ -95,6 +95,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -149,6 +153,7 @@ private val DockClearance = 128.dp
 @Composable
 fun TidelineHome(
     vm: MusicViewModel,
+    anchors: DockAnchors,
     onOpenNowPlaying: () -> Unit,
     onOpenSound: () -> Unit,
     onOpenFragments: () -> Unit,
@@ -250,7 +255,12 @@ fun TidelineHome(
                             isPlaying = vm.nowPlaying.isPlaying,
                             showIndex = !searching,
                             onOpenClips = onOpenFragments,
-                            onPlay = { index -> vm.playSongs(listedSongs, index) },
+                            flyingId = anchors.flight?.song?.id,
+                            onPlay = { index, from ->
+                                val song = listedSongs[index]
+                                if (from != Rect.Zero) anchors.flight = Flight(song, vm.blooms[song.id], from)
+                                vm.playSongs(listedSongs, index)
+                            },
                             bottomPadding = bottomPad,
                         ) else WatchPane(
                             videos = listedVideos,
@@ -281,10 +291,12 @@ fun TidelineHome(
         ResumeDock(
             vm = vm,
             videos = videos,
+            anchors = anchors,
             onOpenNowPlaying = onOpenNowPlaying,
             onOpenVideo = openVideo,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        FlightLayer(anchors)
     }
 }
 
@@ -313,15 +325,7 @@ private fun TidelineHeader(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "RIPPLE",
-                fontFamily = Tide.Display,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
-                letterSpacing = 0.32.em,
-                color = Tide.Ink,
-                modifier = Modifier.weight(1f),
-            )
+            Box(Modifier.weight(1f)) { RippleLockup() }
             IconButton(onClick = onToggleSearch) {
                 Icon(
                     if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
@@ -475,7 +479,8 @@ private fun ListenPane(
     isPlaying: Boolean,
     showIndex: Boolean,
     onOpenClips: () -> Unit,
-    onPlay: (Int) -> Unit,
+    flyingId: Long?,
+    onPlay: (index: Int, iconBounds: Rect) -> Unit,
     bottomPadding: Dp,
 ) {
     if (songs.isEmpty() && clipCount == 0) return EmptyMessage(
@@ -508,7 +513,8 @@ private fun ListenPane(
                     bloom = blooms[song.id],
                     current = song.id.toString() == currentId,
                     playing = isPlaying,
-                    onClick = { onPlay(i) },
+                    flying = song.id == flyingId,
+                    onClick = { from -> onPlay(i, from) },
                 )
             }
         }
@@ -616,16 +622,27 @@ internal fun SongRow(
     bloom: Bloom?,
     current: Boolean,
     playing: Boolean,
-    onClick: () -> Unit,
+    flying: Boolean = false,
+    onClick: (iconBounds: Rect) -> Unit,
 ) {
+    // Where the icon sits on screen, so a tap can send a copy of it flying into the dock.
+    val icon = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable { onClick(icon[0]?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero) }
             .padding(start = 20.dp, end = 34.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SongBloom(bloom, song.artworkUri, playing = current && playing, modifier = Modifier.size(44.dp))
+        SongBloom(
+            bloom,
+            song.artworkUri,
+            playing = current && playing,
+            modifier = Modifier
+                .size(44.dp)
+                .onGloballyPositioned { icon[0] = it }
+                .alpha(if (flying) 0.3f else 1f),
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(

@@ -1,0 +1,8 @@
+<resources>
+    <!-- Android 12+ shows its own splash on launch. Keep it a plain dark screen, so Ripple's
+         animated logo (drawn by the app) starts on the same ground without a jump. -->
+    <style name="Theme.Ripple" parent="Theme.Ripple.Base">
+        <item name="android:windowSplashScreenBackground">@color/ripple_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+    </style>
+</resources>

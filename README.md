@@ -12,7 +12,9 @@ A music and video player for Android, with live visualizers and a built-in sound
 - Eight live visualizers that move with the music: Halo, Shoreline, Aurora, Rainfall, Ridgeline, Fireflies, Murmuration and Jellyfish
 
 **Sound**
-- 10-band equalizer with ready-made profiles: Bass boost, Pop, Rock, Hip-hop, EDM, Bollywood, Jazz, Classical, Movie and more
+- 10-band equalizer laid out like a studio EQ: named regions (Sub, Bass, Low mids, Mids, High mids, Presence, Air) over the song's live spectrum
+- Raise or lower a whole region at once, or solo it to hear only that slice of the song
+- Ready-made profiles: Bass boost, Pop, Rock, Hip-hop, EDM, Bollywood, Jazz, Classical, Movie and more
 - Auto mode picks a profile from each song's genre
 - Save your own profiles, and adjust preamp, stereo width and balance
 
@@ -34,7 +36,7 @@ Requires Android 8.0 or newer.
 Open the project in Android Studio, or run:
 
 ```
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
-The APK is created in `app/build/outputs/apk/debug/`.
+The APK is created in `app/build/outputs/apk/release/`. The release build is optimized (R8, baseline profiles), so lists scroll smoothly at high refresh rates; `assembleDebug` builds a slower debug version.

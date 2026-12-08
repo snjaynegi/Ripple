@@ -7,6 +7,14 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -26,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +65,33 @@ private fun hasMediaPermission(context: Context): Boolean {
 
 @Composable
 fun RippleApp(vm: MusicViewModel = viewModel()) {
+    // The opening animation plays once each time the app starts fresh, not again after a rotation.
+    var splashPlayed by rememberSaveable { mutableStateOf(false) }
+    val splash = remember { SplashState(active = !splashPlayed) }
+    LaunchedEffect(splash.active) { if (!splash.active) splashPlayed = true }
+    val rise = with(LocalDensity.current) { 18.dp.toPx() }
+
+    CompositionLocalProvider(LocalSplash provides splash) {
+        Box(Modifier.fillMaxSize()) {
+            // The app fades up beneath the splash as the logo lands in the header.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val r = splash.reveal()
+                        alpha = r
+                        translationY = (1f - r) * rise
+                    }
+            ) {
+                RippleScreens(vm)
+            }
+            if (splash.active) SplashOverlay(splash)
+        }
+    }
+}
+
+@Composable
+private fun RippleScreens(vm: MusicViewModel) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(hasMediaPermission(context)) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -76,9 +112,27 @@ fun RippleApp(vm: MusicViewModel = viewModel()) {
     var showSound by rememberSaveable { mutableStateOf(false) }
     var showFragments by rememberSaveable { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize()) {
+    val anchors = remember { DockAnchors() }
+    // Now Playing grows out of the dock and shrinks back into it.
+    val wantNowPlaying = showNowPlaying && vm.nowPlaying.hasItem
+    val open = remember { Animatable(if (wantNowPlaying) 1f else 0f) }
+    var nowPlayingShown by remember { mutableStateOf(wantNowPlaying) }
+    LaunchedEffect(wantNowPlaying) {
+        if (wantNowPlaying) {
+            nowPlayingShown = true
+            open.animateTo(1f, tween(550, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)))
+        } else {
+            open.animateTo(0f, tween(400, easing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)))
+            nowPlayingShown = false
+        }
+    }
+    val dockRadius = with(LocalDensity.current) { 35.dp.toPx() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
         TidelineHome(
             vm,
+            anchors = anchors,
             onOpenNowPlaying = { showNowPlaying = true },
             onOpenSound = { showSound = true },
             onOpenFragments = { showFragments = true },
@@ -90,19 +144,24 @@ fun RippleApp(vm: MusicViewModel = viewModel()) {
         ) {
             FragmentsScreen(vm, onClose = { showFragments = false })
         }
-        AnimatedVisibility(
-            visible = showNowPlaying && vm.nowPlaying.hasItem,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it },
-        ) {
-            NowPlayingScreen(vm, onClose = { showNowPlaying = false }, onOpenSound = { showSound = true })
+        if (nowPlayingShown) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        clip = true
+                        shape = GrowFromDockShape(anchors.dock, origin, open.value, dockRadius)
+                    }
+            ) {
+                NowPlayingScreen(vm, onClose = { showNowPlaying = false }, onOpenSound = { showSound = true })
+            }
         }
         AnimatedVisibility(
             visible = showSound,
             enter = slideInVertically { it },
             exit = slideOutVertically { it },
         ) {
-            SoundScreen(onClose = { showSound = false })
+            SoundScreen(vm.controller, onClose = { showSound = false })
         }
     }
 }

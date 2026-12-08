@@ -19,6 +19,39 @@ const val EQ_MAX_DB = 12f
 /** Bandwidth of each band: one octave, so neighbours meet near their -3 dB points. */
 const val EQ_Q = 1.41
 
+/**
+ * The named parts of the spectrum, as music producers use them (DAW EQs mark the same zones).
+ * [bands] are the EQ bands whose centre falls inside the region.
+ */
+data class EqRegion(
+    val name: String,
+    val loHz: Float,
+    val hiHz: Float,
+    val color: Long,
+    val bands: IntRange,
+    val about: String,
+)
+
+val EQ_REGIONS = listOf(
+    EqRegion("Sub", 20f, 60f, 0xFFFF7A6B, 0..0,
+        "The rumble you feel more than hear: 808 tails, sub drops, film explosions. Small speakers barely play it."),
+    EqRegion("Bass", 60f, 250f, 0xFFFFB36B, 1..2,
+        "Kick drum, bass guitar and the body of a beat. More gives thump and warmth; too much sounds boomy."),
+    EqRegion("Low mids", 250f, 500f, 0xFFF2D97A, 3..3,
+        "Where mud builds up when instruments pile on. A small cut here often makes a song clearer."),
+    EqRegion("Mids", 500f, 2000f, 0xFFB6F27A, 4..5,
+        "Vocals, guitars and keys live here. Boost to bring the singer forward; cut for a softer sound."),
+    EqRegion("High mids", 2000f, 4000f, 0xFF3CE6D6, 6..6,
+        "Attack and bite: snare crack, guitar edge. A little adds punch; too much gets tiring."),
+    EqRegion("Presence", 4000f, 8000f, 0xFF7AB8FF, 7..7,
+        "Clarity and detail: the edges of words, the definition of cymbals and strings."),
+    EqRegion("Air", 8000f, 20000f, 0xFF9D8CFF, 8..9,
+        "Sparkle and space on top: cymbal shimmer, breath in a voice, the room around the music."),
+)
+
+/** Index into [EQ_REGIONS] of the region holding EQ band [band]. */
+fun regionOfBand(band: Int): Int = EQ_REGIONS.indexOfFirst { band in it.bands }
+
 data class EqProfile(val id: String, val name: String, val gains: List<Float>, val builtIn: Boolean = true)
 
 /** Which player a processor belongs to. Each has its own "now playing" genre for Auto mode. */
@@ -38,6 +71,8 @@ data class SoundState(
     val clipGuard: Boolean = true,
     val customProfiles: List<EqProfile> = emptyList(),
     val musicGenre: String? = null,
+    /** Index into [EQ_REGIONS] being listened to on its own, or null. Not saved. */
+    val soloRegion: Int? = null,
 )
 
 const val AUTO_ID = "auto"
@@ -140,6 +175,28 @@ object SoundEngine {
         s.copy(gains = g, profileId = matching?.id ?: CUSTOM_ID)
     }
 
+    /**
+     * Sets the average of [region]'s bands to [db] by moving them all by the same amount, so
+     * the shape inside the region is kept.
+     */
+    fun setRegionLevel(region: Int, db: Float) = edit { s ->
+        val bands = EQ_REGIONS[region].bands
+        val base = if (s.profileId == AUTO_ID) effectiveGains(SoundSource.MUSIC) else s.gains
+        val delta = db - bands.map { base[it] }.average().toFloat()
+        val g = base.toMutableList().also { list ->
+            for (b in bands) list[b] = (list[b] + delta).coerceIn(-EQ_MAX_DB, EQ_MAX_DB)
+        }
+        val matching = allProfiles(s).firstOrNull { it.gains == g }
+        s.copy(gains = g, profileId = matching?.id ?: CUSTOM_ID)
+    }
+
+    /** Plays only [region] (null: everything). Temporary, so it is never saved. */
+    fun setSolo(region: Int?) {
+        if (_state.value.soloRegion == region) return
+        _state.value = _state.value.copy(soloRegion = region)
+        version++
+    }
+
     fun setPreamp(db: Float) = edit { it.copy(preampDb = db) }
     fun setWidth(w: Float) = edit { it.copy(width = w) }
     fun setBalance(b: Float) = edit { it.copy(balance = b) }
@@ -157,7 +214,9 @@ object SoundEngine {
         )
     }
 
-    fun resetAll() = edit { s -> SoundState(customProfiles = s.customProfiles, musicGenre = s.musicGenre) }
+    fun resetAll() = edit { s ->
+        SoundState(customProfiles = s.customProfiles, musicGenre = s.musicGenre, soloRegion = s.soloRegion)
+    }
 
     private inline fun edit(change: (SoundState) -> SoundState) {
         val next = change(_state.value)
@@ -219,6 +278,27 @@ fun peakingCoefficients(sampleRate: Double, freq: Double, q: Double, gainDb: Dou
         (1 - alpha / a) / a0,
     )
 }
+
+/** RBJ high-pass (passes above [freq]), normalised: [b0, b1, b2, a1, a2]. */
+fun highpassCoefficients(sampleRate: Double, freq: Double, q: Double): DoubleArray {
+    val w0 = 2 * PI * freq / sampleRate
+    val alpha = sin(w0) / (2 * q)
+    val cw = cos(w0)
+    val a0 = 1 + alpha
+    return doubleArrayOf((1 + cw) / 2 / a0, -(1 + cw) / a0, (1 + cw) / 2 / a0, -2 * cw / a0, (1 - alpha) / a0)
+}
+
+/** RBJ low-pass (passes below [freq]), normalised: [b0, b1, b2, a1, a2]. */
+fun lowpassCoefficients(sampleRate: Double, freq: Double, q: Double): DoubleArray {
+    val w0 = 2 * PI * freq / sampleRate
+    val alpha = sin(w0) / (2 * q)
+    val cw = cos(w0)
+    val a0 = 1 + alpha
+    return doubleArrayOf((1 - cw) / 2 / a0, (1 - cw) / a0, (1 - cw) / 2 / a0, -2 * cw / a0, (1 - alpha) / a0)
+}
+
+/** Q values of two cascaded biquads that make a 4th-order (24 dB/octave) Butterworth slope. */
+val BUTTERWORTH4_Q = doubleArrayOf(0.5412, 1.3066)
 
 /** Magnitude in dB of a biquad at [freq], for drawing the response curve. */
 fun biquadResponseDb(c: DoubleArray, freq: Double, sampleRate: Double): Double {

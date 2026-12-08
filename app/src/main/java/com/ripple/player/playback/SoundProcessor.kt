@@ -5,8 +5,13 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.ripple.player.audio.BUTTERWORTH4_Q
 import com.ripple.player.audio.EQ_FREQUENCIES
 import com.ripple.player.audio.EQ_Q
+import com.ripple.player.audio.EQ_REGIONS
+import com.ripple.player.audio.EqRegion
+import com.ripple.player.audio.highpassCoefficients
+import com.ripple.player.audio.lowpassCoefficients
 import com.ripple.player.audio.SoundEngine
 import com.ripple.player.audio.SoundSource
 import com.ripple.player.audio.peakingCoefficients
@@ -35,6 +40,11 @@ class SoundProcessor(private val source: SoundSource) : BaseAudioProcessor() {
     // Filter memory: [channel][band * 2 + k].
     private var z: Array<DoubleArray> = emptyArray()
 
+    // "Hear only this region": a 24 dB/octave band-pass after the EQ. Same layout as above.
+    private var soloCoefs: Array<DoubleArray> = emptyArray()
+    private var soloZ: Array<DoubleArray> = emptyArray()
+    private var soloKey: Int? = null
+
     private var enabled = true
     private var preamp = 1f
     private var width = 1f
@@ -60,6 +70,9 @@ class SoundProcessor(private val source: SoundSource) : BaseAudioProcessor() {
         appliedVersion = -1
         coefs = emptyArray()
         z = emptyArray()
+        soloCoefs = emptyArray()
+        soloZ = emptyArray()
+        soloKey = null
     }
 
     private fun syncParams() {
@@ -89,6 +102,22 @@ class SoundProcessor(private val source: SoundSource) : BaseAudioProcessor() {
         // Keep filter memory when the band layout is unchanged so slider moves do not click.
         z = if (old.size == channels && oldCount == coefs.size) old
         else Array(channels) { DoubleArray(coefs.size * 2) }
+
+        // Soloing is for exploring the music EQ; videos always play whole.
+        val solo = if (source == SoundSource.MUSIC) s.soloRegion else null
+        if (solo != soloKey || soloZ.size != channels) {
+            soloKey = solo
+            soloCoefs = if (solo == null) emptyArray() else soloFilters(EQ_REGIONS[solo])
+            soloZ = Array(channels) { DoubleArray(soloCoefs.size * 2) }
+        }
+    }
+
+    private fun soloFilters(region: EqRegion): Array<DoubleArray> {
+        val fs = sampleRate.toDouble()
+        val list = ArrayList<DoubleArray>()
+        if (region.loHz > 25f) for (q in BUTTERWORTH4_Q) list += highpassCoefficients(fs, region.loHz.toDouble(), q)
+        if (region.hiHz < fs * 0.45) for (q in BUTTERWORTH4_Q) list += lowpassCoefficients(fs, region.hiHz.toDouble(), q)
+        return list.toTypedArray()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -101,7 +130,7 @@ class SoundProcessor(private val source: SoundSource) : BaseAudioProcessor() {
         val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         val frameBytes = ch * (if (float) 4 else 2)
 
-        if (!enabled || ch == 0 || ch > frame.size) {
+        if ((!enabled && soloCoefs.isEmpty()) || ch == 0 || ch > frame.size) {
             out.put(input)
             out.flip()
             return
@@ -122,20 +151,14 @@ class SoundProcessor(private val source: SoundSource) : BaseAudioProcessor() {
     }
 
     private fun process(ch: Int) {
-        val bands = coefs
+        val on = enabled
         for (c in 0 until ch) {
-            var x = (frame[c] * preamp).toDouble()
-            val mem = z[c]
-            for (b in bands.indices) {
-                val k = bands[b]
-                val i = b * 2
-                val y = k[0] * x + mem[i]
-                mem[i] = k[1] * x - k[3] * y + mem[i + 1]
-                mem[i + 1] = k[2] * x - k[4] * y
-                x = y
-            }
+            var x = frame[c].toDouble()
+            if (on) x = runBiquads(coefs, z[c], x * preamp)
+            if (soloCoefs.isNotEmpty()) x = runBiquads(soloCoefs, soloZ[c], x)
             frame[c] = x.toFloat()
         }
+        if (!on) return
         if (ch == 2) {
             if (width != 1f) {
                 val mid = (frame[0] + frame[1]) * 0.5f
@@ -147,6 +170,20 @@ class SoundProcessor(private val source: SoundSource) : BaseAudioProcessor() {
             frame[1] *= rightGain
         }
         if (clipGuard) for (c in 0 until ch) frame[c] = softClip(frame[c])
+    }
+
+    /** Runs [x] through a chain of biquads (transposed direct form II) with memory [mem]. */
+    private fun runBiquads(chain: Array<DoubleArray>, mem: DoubleArray, input: Double): Double {
+        var x = input
+        for (b in chain.indices) {
+            val k = chain[b]
+            val i = b * 2
+            val y = k[0] * x + mem[i]
+            mem[i] = k[1] * x - k[3] * y + mem[i + 1]
+            mem[i + 1] = k[2] * x - k[4] * y
+            x = y
+        }
+        return x
     }
 
     /** Transparent below -1.4 dBFS, then bends smoothly toward full scale instead of clipping. */

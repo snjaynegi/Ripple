@@ -20,7 +20,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.ripple.player.R
@@ -75,7 +81,7 @@ internal fun SongBloom(
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            painterResource(R.drawable.no_art_cover),
+            NoArtCover.get(LocalContext.current),
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = Modifier
@@ -86,13 +92,37 @@ internal fun SongBloom(
                     scaleY = s
                 },
         )
-        if (artwork != null) {
+        // Most local songs have no album art; once a lookup fails, don't retry it on every scroll.
+        if (artwork != null && artwork.toString() !in NoArtCover.missing) {
             AsyncImage(
                 model = artwork,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                onError = { NoArtCover.missing += artwork.toString() },
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+/**
+ * Ripple's cover for songs without album art, decoded once at icon size and shared by every
+ * row. (painterResource would decode the full-size picture again for each row as it scrolls in.)
+ */
+internal object NoArtCover {
+    private var bitmap: ImageBitmap? = null
+
+    /** Artwork addresses that turned out to have no picture. */
+    val missing: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+
+    fun get(context: Context): ImageBitmap = bitmap ?: run {
+        val res = context.resources
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeResource(res, R.drawable.no_art_cover, bounds)
+        // Big enough for the largest place it is shown (the 44 dp list icon) at any density.
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 192) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeResource(res, R.drawable.no_art_cover, opts).asImageBitmap().also { bitmap = it }
     }
 }

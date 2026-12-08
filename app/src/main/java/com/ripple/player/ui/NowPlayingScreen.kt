@@ -2,6 +2,11 @@
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -94,6 +99,31 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    // On opening, the visualizer rises into place first, then title, seek bar, controls and
+    // Up next follow one after another.
+    val reveal = remember { List(5) { Animatable(0f) } }
+    LaunchedEffect(Unit) {
+        val delays = longArrayOf(120, 260, 340, 420, 500)
+        reveal.forEachIndexed { i, a ->
+            launch {
+                delay(delays[i])
+                a.animateTo(1f, tween(if (i == 0) 800 else 600, easing = RevealEasing))
+            }
+        }
+    }
+    val vizIn = Modifier.graphicsLayer {
+        val v = reveal[0].value
+        alpha = v
+        translationY = (1 - v) * 220.dp.toPx()
+        scaleX = 0.55f + 0.45f * v
+        scaleY = scaleX
+    }
+    fun fadeUp(i: Int) = Modifier.graphicsLayer {
+        val v = reveal[i].value
+        alpha = v
+        translationY = (1 - v) * 24.dp.toPx()
+    }
+
     val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close") }
@@ -127,7 +157,7 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                visual(Modifier.weight(1f).fillMaxHeight())
+                visual(Modifier.weight(1f).fillMaxHeight().then(vizIn))
                 Spacer(Modifier.width(24.dp))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     header()
@@ -135,9 +165,9 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
                     PlayerDetails(vm, np, position, scrub, onScrub = { scrub = it }, onScrubEnd = {
                         scrub?.let { vm.seekTo(it.toLong()) }
                         scrub = null
-                    })
+                    }, titleIn = fadeUp(1), seekIn = fadeUp(2), controlsIn = fadeUp(3))
                     Spacer(Modifier.height(8.dp))
-                    UpNextBar(vm.upNext, vm.queue.size, onOpenQueue = { showQueue = true })
+                    UpNextBar(vm.upNext, vm.queue.size, onOpenQueue = { showQueue = true }, modifier = fadeUp(4))
                 }
             }
         } else {
@@ -149,14 +179,14 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 header()
-                visual(Modifier.fillMaxWidth().weight(1f))
+                visual(Modifier.fillMaxWidth().weight(1f).then(vizIn))
                 Spacer(Modifier.height(16.dp))
                 PlayerDetails(vm, np, position, scrub, onScrub = { scrub = it }, onScrubEnd = {
                     scrub?.let { vm.seekTo(it.toLong()) }
                     scrub = null
-                })
+                }, titleIn = fadeUp(1), seekIn = fadeUp(2), controlsIn = fadeUp(3))
                 Spacer(Modifier.height(16.dp))
-                UpNextBar(vm.upNext, vm.queue.size, onOpenQueue = { showQueue = true })
+                UpNextBar(vm.upNext, vm.queue.size, onOpenQueue = { showQueue = true }, modifier = fadeUp(4))
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -185,6 +215,9 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
     }
 }
 
+/** Slow, decelerating ease for the opening reveal; no bounce. */
+private val RevealEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
 /** Title, artist, seek bar and transport controls. */
 @Composable
 private fun PlayerDetails(
@@ -194,34 +227,41 @@ private fun PlayerDetails(
     scrub: Float?,
     onScrub: (Float) -> Unit,
     onScrubEnd: () -> Unit,
+    titleIn: Modifier = Modifier,
+    seekIn: Modifier = Modifier,
+    controlsIn: Modifier = Modifier,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            np.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            np.artist, style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Column(titleIn, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                np.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                np.artist, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.height(16.dp))
 
         val duration = np.durationMs.coerceAtLeast(1L).toFloat()
-        Slider(
-            value = (scrub ?: position.toFloat()).coerceIn(0f, duration),
-            onValueChange = onScrub,
-            onValueChangeFinished = onScrubEnd,
-            valueRange = 0f..duration,
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Text(formatTime(scrub?.toLong() ?: position), style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.weight(1f))
-            Text(formatTime(np.durationMs), style = MaterialTheme.typography.bodySmall)
+        Column(seekIn) {
+            Slider(
+                value = (scrub ?: position.toFloat()).coerceIn(0f, duration),
+                onValueChange = onScrub,
+                onValueChangeFinished = onScrubEnd,
+                valueRange = 0f..duration,
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(formatTime(scrub?.toLong() ?: position), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.weight(1f))
+                Text(formatTime(np.durationMs), style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         Spacer(Modifier.height(8.dp))
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().then(controlsIn),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {

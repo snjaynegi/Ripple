@@ -38,7 +38,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.media3.common.Player
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,10 +82,14 @@ import kotlin.math.roundToInt
 
 /** Sound settings: on/off, profiles (genre presets, Auto, saved), 10-band EQ and output options. */
 @Composable
-fun SoundScreen(onClose: () -> Unit) {
+fun SoundScreen(player: Player?, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val s by SoundEngine.state.collectAsStateWithLifecycle()
     var saving by remember { mutableStateOf(false) }
+    // The region shown in the card below the graph; Bass to start, the one most people reach for.
+    var region by remember { mutableIntStateOf(1) }
+    // Soloing only makes sense while this screen is open.
+    DisposableEffect(Unit) { onDispose { SoundEngine.setSolo(null) } }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -119,16 +126,25 @@ fun SoundScreen(onClose: () -> Unit) {
             ProfileStatus(s)
 
             SectionTitle("Equalizer")
-            EqGraph(s, dim, onBand = SoundEngine::setBand)
+            EqGraph(
+                s, dim, player,
+                selected = region,
+                onSelect = { r ->
+                    region = r
+                    if (s.soloRegion != null) SoundEngine.setSolo(r)
+                },
+                onBand = SoundEngine::setBand,
+            )
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Drag a point up or down · double-tap it to reset",
+                    "Drag a point to shape the sound · tap a region to see what it does",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 if (s.profileId == CUSTOM_ID) TextButton(onClick = { saving = true }) { Text("Save as profile") }
             }
+            RegionCard(s, region)
 
             SectionTitle("Output")
             LabeledSlider(
@@ -261,136 +277,6 @@ private fun ProfileStatus(s: SoundState) {
     }
 }
 
-/**
- * The EQ as its real frequency response (the sum of the ten filters, as they will be applied),
- * on a log-frequency axis, with a draggable point per band.
- */
-@Composable
-private fun EqGraph(s: SoundState, dim: Float, onBand: (Int, Float) -> Unit) {
-    // Read from [s], not from SoundEngine directly: a parameter the body never reads is left out
-    // of Compose's change check, and the graph would stop redrawing.
-    val gains = SoundEngine.effectiveGains(SoundSource.MUSIC, s)
-    val currentGains by rememberUpdatedState(gains)
-    val setBand by rememberUpdatedState(onBand)
-    var active by remember { mutableStateOf(-1) }
-    val surface = MaterialTheme.colorScheme.surfaceContainerHigh
-    val grid = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    val label = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(surface)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-    ) {
-        Box(Modifier.fillMaxWidth().height(220.dp)) {
-            Canvas(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        fun bandAt(x: Float) = ((x / size.width) * EQ_FREQUENCIES.size).toInt().coerceIn(0, EQ_FREQUENCIES.lastIndex)
-                        fun dbAt(y: Float) = (EQ_MAX_DB - y / size.height * 2 * EQ_MAX_DB).coerceIn(-EQ_MAX_DB, EQ_MAX_DB)
-                        detectDragGestures(
-                            onDragStart = { o -> active = bandAt(o.x) },
-                            onDragEnd = { active = -1 },
-                            onDragCancel = { active = -1 },
-                        ) { change, _ ->
-                            change.consume()
-                            if (active >= 0) setBand(active, (dbAt(change.position.y) * 2).roundToInt() / 2f)
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = { o ->
-                            val b = ((o.x / size.width) * EQ_FREQUENCIES.size).toInt().coerceIn(0, EQ_FREQUENCIES.lastIndex)
-                            if (currentGains[b] != 0f) setBand(b, 0f)
-                        })
-                    },
-            ) {
-                val w = size.width
-                val h = size.height
-                fun yOf(db: Float) = h / 2f - db / EQ_MAX_DB * (h / 2f)
-                // Band columns are evenly spaced; between them the axis is logarithmic, like the bands.
-                fun xOfBand(i: Float) = (i + 0.5f) / EQ_FREQUENCIES.size * w
-
-                for (db in intArrayOf(-12, -6, 0, 6, 12)) {
-                    drawLine(
-                        if (db == 0) grid.copy(alpha = 0.22f) else grid,
-                        Offset(0f, yOf(db.toFloat())), Offset(w, yOf(db.toFloat())),
-                        strokeWidth = 1f,
-                        pathEffect = if (db == 0) null else PathEffect.dashPathEffect(floatArrayOf(6f, 8f)),
-                    )
-                }
-
-                // Response of the actual filters at 48 kHz, sampled across 20 Hz-20 kHz.
-                val fs = 48_000.0
-                val filters = EQ_FREQUENCIES.indices.mapNotNull { i ->
-                    gains[i].takeIf { abs(it) > 0.01f }?.let { peakingCoefficients(fs, EQ_FREQUENCIES[i].toDouble(), EQ_Q, it.toDouble()) }
-                }
-                val steps = 140
-                val curve = Path()
-                val fill = Path()
-                val lnLo = ln(EQ_FREQUENCIES.first() / 1.6)
-                val lnHi = ln(EQ_FREQUENCIES.last() * 1.25)
-                for (k in 0..steps) {
-                    val lf = lnLo + (lnHi - lnLo) * k / steps
-                    val f = kotlin.math.exp(lf)
-                    val db = filters.sumOf { biquadResponseDb(it, f, fs) }.toFloat()
-                    // Map log frequency onto the band columns (31 Hz at column 0 ... 16 kHz at 9).
-                    val bandPos = (ln(f / EQ_FREQUENCIES[0]) / ln(2.0)).toFloat()
-                    val x = xOfBand(bandPos)
-                    val y = yOf(db.coerceIn(-EQ_MAX_DB - 3, EQ_MAX_DB + 3))
-                    if (k == 0) { curve.moveTo(x, y); fill.moveTo(x, h / 2f); fill.lineTo(x, y) } else { curve.lineTo(x, y); fill.lineTo(x, y) }
-                    if (k == steps) { fill.lineTo(x, h / 2f); fill.close() }
-                }
-                drawPath(
-                    fill,
-                    Brush.verticalGradient(
-                        listOf(RippleViolet.copy(alpha = 0.35f * dim), RippleCyan.copy(alpha = 0.05f * dim), RippleViolet.copy(alpha = 0.35f * dim)),
-                    ),
-                )
-                drawPath(
-                    curve,
-                    Brush.horizontalGradient(listOf(RippleViolet.copy(alpha = dim), RippleCyan.copy(alpha = dim))),
-                    style = Stroke(width = 3.dp.toPx()),
-                )
-
-                for (i in EQ_FREQUENCIES.indices) {
-                    val c = Offset(xOfBand(i.toFloat()), yOf(gains[i]))
-                    val isActive = i == active
-                    drawCircle(Color.Black.copy(alpha = 0.4f), radius = (if (isActive) 12f else 9f).dp.toPx(), center = c)
-                    drawCircle(
-                        if (isActive) RippleCyan else Color.White.copy(alpha = 0.9f * dim),
-                        radius = (if (isActive) 9f else 6f).dp.toPx(), center = c,
-                    )
-                }
-            }
-            if (active >= 0) {
-                Text(
-                    "${freqLabel(EQ_FREQUENCIES[active])}  ${"%+.1f".format(gains[active])} dB",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = RippleCyan,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.5f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            for (f in EQ_FREQUENCIES) {
-                Text(
-                    freqLabel(f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = label,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun LabeledSlider(
