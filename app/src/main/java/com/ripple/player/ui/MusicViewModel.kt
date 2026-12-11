@@ -22,6 +22,7 @@ import com.ripple.player.data.BloomStore
 import com.ripple.player.data.MediaRepository
 import com.ripple.player.data.VideoItem
 import com.ripple.player.playback.PlaybackService
+import com.ripple.player.ui.visualizer.RidgelineTime
 import com.ripple.player.ui.visualizer.SolarisStyle
 import com.ripple.player.ui.visualizer.VisualizerKind
 import com.ripple.player.util.Prefs
@@ -292,6 +293,16 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         solarisStyle = style
         prefs.solarisStyle = style.name
         selectVisualizer(VisualizerKind.SOLARIS)
+    }
+
+    var ridgelineTime by mutableStateOf(RidgelineTime.fromName(prefs.ridgelineTime))
+        private set
+
+    /** Picking a Ridgeline time of day also switches to Ridgeline. */
+    fun selectRidgelineTime(time: RidgelineTime) {
+        ridgelineTime = time
+        prefs.ridgelineTime = time.name
+        selectVisualizer(VisualizerKind.RIDGELINE)
     }
 
     fun cycleVisualizer(step: Int) {

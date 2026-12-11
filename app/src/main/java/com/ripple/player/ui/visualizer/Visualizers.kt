@@ -49,7 +49,7 @@ enum class VisualizerKind(val title: String, val blurb: String) {
     SHORELINE("Shoreline", "Bass swells roll in as waves, break into foam and wash up the sand."),
     AURORA("Aurora", "Northern-light curtains shaped by the spectrum, flaring on every hit."),
     RAINFALL("Rainfall", "Each beat is a drop on a moonlit pond; real ripples cross and interfere."),
-    RIDGELINE("Ridgeline", "The last few seconds of the song as mountain ranges fading into dusk."),
+    RIDGELINE("Ridgeline", "The song as mountain ranges at morning, evening or night. Swipe the preview."),
     FIREFLIES("Fireflies", "A meadow of fireflies that slowly fall into step with the beat and flash together."),
     MURMURATION("Murmuration", "A flock of starlings that swirls with the music and scatters from a hawk on big kicks."),
     JELLYFISH("Jellyfish", "Glowing jellyfish in the deep sea, each pulsing to its own part of the sound."),
@@ -84,9 +84,11 @@ fun VisualizerCanvas(
     modifier: Modifier = Modifier,
     preview: Boolean = false,
     solarisStyle: SolarisStyle = SolarisStyle.SOLAR_GOLD,
+    ridgelineTime: RidgelineTime = RidgelineTime.AUTO,
 ) {
     val scene = remember(kind, preview) { kind.create(preview) }
     (scene as? SolarisScene)?.style = solarisStyle
+    (scene as? RidgelineScene)?.time = ridgelineTime
     val frame = remember { AudioFrame() }
     val features = remember { AudioFeatures() }
     val synthetic = remember { SyntheticAudio() }
@@ -126,6 +128,7 @@ fun VisualizerStage(
     onCycle: (step: Int) -> Unit,
     modifier: Modifier = Modifier,
     solarisStyle: SolarisStyle = SolarisStyle.SOLAR_GOLD,
+    ridgelineTime: RidgelineTime = RidgelineTime.AUTO,
 ) {
     val cycle by rememberUpdatedState(onCycle)
     var label by remember { mutableStateOf<String?>(null) }
@@ -163,7 +166,7 @@ fun VisualizerStage(
                 Artwork(model = artwork, modifier = Modifier.fillMaxSize(0.52f).clip(CircleShape))
             }
         } else {
-            VisualizerCanvas(kind, player, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), solarisStyle = solarisStyle)
+            VisualizerCanvas(kind, player, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), solarisStyle = solarisStyle, ridgelineTime = ridgelineTime)
         }
 
         AnimatedVisibility(

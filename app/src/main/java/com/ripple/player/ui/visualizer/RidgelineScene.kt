@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import com.ripple.player.audio.AudioFrame
@@ -16,8 +17,59 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Time of day for Ridgeline. [AUTO] follows the phone's clock. */
+enum class RidgelineTime(val title: String) {
+    AUTO("Auto"), MORNING("Morning"), EVENING("Evening"), NIGHT("Night");
+
+    /** The time to actually draw: AUTO becomes morning 5-11, evening 11-20, night otherwise. */
+    fun resolve(): RidgelineTime = if (this != AUTO) this else {
+        val hour = java.time.LocalTime.now().hour
+        when (hour) { in 5..10 -> MORNING; in 11..19 -> EVENING; else -> NIGHT }
+    }
+
+    companion object {
+        fun fromName(name: String?) = entries.firstOrNull { it.name == name } ?: AUTO
+    }
+}
+
+/** Colours and lights for one time of day. */
+private class RidgeLook(
+    val sky: IntArray, val skyAt: FloatArray, val cloudLo: Int, val cloudHi: Int, val cloudA: Float,
+    val stars: Float, val milkyWay: Boolean,
+    val sunTop: Int, val sunBottom: Int, val glow: Int, val sunY: Float, val sunR: Float, val sunX: Float, val moon: Boolean,
+    val haze0: Int, val haze1: Int, val nearTop: Int, val nearBottom: Int, val farTop: Int, val farBottom: Int,
+    val rim: Int, val mist: Int, val mistA: Float,
+)
+
+private fun lookFor(time: RidgelineTime): RidgeLook = when (time) {
+    // Morning: cool blue sky warming to pink and gold, pink alpenglow on the crests, thick valley fog.
+    RidgelineTime.MORNING -> RidgeLook(
+        intArrayOf(0xFF4A6AA8.toInt(), 0xFF9FA6CF.toInt(), 0xFFE9B8C4.toInt(), 0xFFFFD9B0.toInt()), floatArrayOf(0f, 0.45f, 0.78f, 1f),
+        rgb(150, 140, 175), rgb(255, 214, 214), 0.8f, 0f, false,
+        0xFFFFFBE8.toInt(), 0xFFFFE0A8.toInt(), 0xFFFFE1B4.toInt(), 0.335f, 0.075f, 0.5f, false,
+        0xFFD9C2D4.toInt(), 0xFFA891B4.toInt(), 0xFF2D3654.toInt(), 0xFF1A2038.toInt(), 0xFFC7B6CF.toInt(), 0xFFA593B6.toInt(),
+        0xFFFFC4CE.toInt(), 0xFFECF0FA.toInt(), 0.5f,
+    )
+    // Night: moon and Milky Way, silver moonlight on the crests, dark ranges, thin blue mist.
+    RidgelineTime.NIGHT -> RidgeLook(
+        intArrayOf(0xFF01030A.toInt(), 0xFF06102A.toInt(), 0xFF17284A.toInt()), floatArrayOf(0f, 0.5f, 1f),
+        rgb(10, 16, 32), rgb(120, 140, 170), 0.6f, 1f, true,
+        0xFFF4F2E6.toInt(), 0xFFCFD3D6.toInt(), 0xFFAABEE6.toInt(), 0.16f, 0.045f, 0.68f, true,
+        0xFF33416A.toInt(), 0xFF1C2744.toInt(), 0xFF070A14.toInt(), 0xFF020309.toInt(), 0xFF34426A.toInt(), 0xFF1D2848.toInt(),
+        0xFFAAC3FF.toInt(), 0xFF5A6E96.toInt(), 0.3f,
+    )
+    // Evening: purple dusk, an orange sun on the horizon and warm rim light.
+    else -> RidgeLook(
+        intArrayOf(0xFF0A0818.toInt(), 0xFF2A1A45.toInt(), 0xFF7A3E6A.toInt(), 0xFFF2996B.toInt()), floatArrayOf(0f, 0.45f, 0.8f, 1f),
+        rgb(58, 36, 64), rgb(255, 180, 135), 0.8f, 0.5f, false,
+        0xFFFFEBC6.toInt(), 0xFFFF9A6A.toInt(), 0xFFFFB37A.toInt(), 0.39f, 0.09f, 0.5f, false,
+        0xFFB27A8E.toInt(), 0xFF6E4A70.toInt(), 0xFF1C1428.toInt(), 0xFF0B0814.toInt(), 0xFF8C5C80.toInt(), 0xFF5A3A62.toInt(),
+        0xFFFFC49A.toInt(), 0xFFC995A9.toInt(), 0.34f,
+    )
+}
+
 /**
- * The last few seconds of the song as mountain ranges at dusk. Every 80 ms the spectrum becomes
+ * The last few seconds of the song as mountain ranges, at morning, evening or night. Every 80 ms the spectrum becomes
  * a new ridge in the foreground (bass in the middle as the peaks, treble out on the flanks);
  * older ridges recede toward the horizon and fade into haze, so a drop or chorus can be read in
  * the land behind it. Ridges are rough like rock, mist pools in the valleys between them, the
@@ -30,7 +82,15 @@ class RidgelineScene(private val rows: Int) : Scene {
     private var sinceSample = 0f
     private var counter = 0
 
-    private val skyArt = Backdrop(0.5f) { c, bw, bh -> paintSky(c, bw, bh) }
+    /** Chosen time of day; AUTO follows the clock. */
+    var time: RidgelineTime = RidgelineTime.AUTO
+    private var shown = RidgelineTime.EVENING
+    private var look = lookFor(shown)
+    private var checkIn = 0f
+    private val skies = HashMap<RidgelineTime, Backdrop>()
+    private fun skyArt(t: RidgelineTime) = skies.getOrPut(t) { val l = lookFor(t); Backdrop(0.5f) { c, bw, bh -> paintSky(c, bw, bh, l) } }
+    private val twinkleX = FloatArray(50) { Noise.value(it * 7.1f, 1f, 81) }
+    private val twinkleY = FloatArray(50) { Noise.value(it * 3.7f, 2f, 82) * 0.32f }
 
     init {
         // Start from quiet foothills rather than a flat plain.
@@ -56,6 +116,12 @@ class RidgelineScene(private val rows: Int) : Scene {
     }
 
     override fun update(f: AudioFrame, dt: Float, t: Float) {
+        checkIn -= dt
+        if (checkIn <= 0f || (time != RidgelineTime.AUTO && time != shown)) {
+            checkIn = 30f
+            val now = time.resolve()
+            if (now != shown) { shown = now; look = lookFor(now) }
+        }
         sinceSample += dt
         while (sinceSample >= INTERVAL) {
             sinceSample -= INTERVAL
@@ -63,23 +129,30 @@ class RidgelineScene(private val rows: Int) : Scene {
         }
     }
 
-    private fun paintSky(c: Canvas, bw: Int, bh: Int) {
+    private fun paintSky(c: Canvas, bw: Int, bh: Int, l: RidgeLook) {
         c.drawBitmap(paintBitmap(bw, bh) { i, j ->
             val u = i / bw.toFloat()
             val v = j / bh.toFloat()
-            var col = when {
-                v < 0.45f -> mixRgb(0xFF0A0818.toInt(), 0xFF2A1A45.toInt(), v / 0.45f)
-                v < 0.8f -> mixRgb(0xFF2A1A45.toInt(), 0xFF7A3E6A.toInt(), (v - 0.45f) / 0.35f)
-                else -> mixRgb(0xFF7A3E6A.toInt(), 0xFFF2996B.toInt(), (v - 0.8f) / 0.2f)
+            var k = 1
+            while (k < l.skyAt.size - 1 && v > l.skyAt[k]) k++
+            var col = mixRgb(l.sky[k - 1], l.sky[k], (v - l.skyAt[k - 1]) / (l.skyAt[k] - l.skyAt[k - 1]))
+            if (l.stars > 0f && v < 0.8f) {
+                val r = cellRand(i, j, 7)
+                if (r > 0.996f - 0.004f * l.stars) col = mixRgb(col, 0xFFFFFFFF.toInt(), (r - 0.99f) * 60f * l.stars * (1f - v))
             }
-            if (v < 0.4f && cellRand(i, j, 7) > 0.996f) col = mixRgb(col, 0xFFFFFFFF.toInt(), (0.4f - v) * 2f)
-            // Wisps of cloud lit from below by the setting sun.
+            if (l.milkyWay) {
+                // A faint, dusty band of the Milky Way rising from the horizon.
+                val across = v - (0.9f - u * 0.9f)
+                val band = kotlin.math.exp(-across * across / 0.02f)
+                col = mixRgb(col, rgb(120, 135, 175), band * 0.28f * Noise.fbm(u * 6f, v * 9f, 3, 4))
+            }
+            // Wisps of cloud, lit from the side of the sun or moon.
             val n = Noise.fbm(u * 3f + Noise.fbm(u, v * 2f, 2, 2), v * 10f, 6, 5)
-            val dens = smooth(0.52f, 0.75f, n) * smooth(0.25f, 0.55f, v) * (1f - smooth(0.85f, 1f, v))
+            val dens = smooth(0.52f, 0.75f, n) * smooth(0.2f, 0.5f, v) * (1f - smooth(0.88f, 1f, v))
             if (dens > 0f) {
-                val toSun = 1f - (abs(u - 0.5f) * 1.8f).coerceAtMost(1f)
-                val lit = (v * 0.9f + toSun * 0.3f).coerceIn(0f, 1f)
-                col = mixRgb(col, mixRgb(0xFF3A2440.toInt(), 0xFFFFB487.toInt(), lit), dens * 0.8f)
+                val toSun = 1f - (abs(u - l.sunX) * 1.8f).coerceAtMost(1f)
+                val lit = (if (l.moon) toSun * 0.8f else v * 0.85f + toSun * 0.3f).coerceIn(0f, 1f)
+                col = mixRgb(col, mixRgb(l.cloudLo, l.cloudHi, lit), dens * l.cloudA)
             }
             col
         }, 0f, 0f, null)
@@ -92,23 +165,41 @@ class RidgelineScene(private val rows: Int) : Scene {
         val front = h * 1.02f
         val cx = w / 2f
 
-        val sky = skyArt.get(w, horizon)
-        if (sky != null) drawBitmapRect(sky, 0f, 0f, w, horizon + 1f) else drawRect(Color(0xFF2A1A45), size = Size(w, horizon))
+        val l = look
+        val sky = skyArt(shown).get(w, horizon)
+        if (sky != null) drawBitmapRect(sky, 0f, 0f, w, horizon + 1f) else drawRect(Color(l.sky[1]), size = Size(w, horizon))
+        if (l.stars > 0f) for (i in twinkleX.indices) {
+            val a = (0.25f + 0.45f * (0.5f + 0.5f * sin(t * 2f + i * 1.7f))) * (0.6f + 0.6f * f.trebleHit) * l.stars
+            drawCircle(Color.White.copy(alpha = a.coerceAtMost(1f)), radius = 1.1f + (i % 3) * 0.4f, center = Offset(twinkleX[i] * w, twinkleY[i] * h))
+        }
 
-        val sunR = min(w, h) * 0.09f * (1f + 0.08f * f.bass)
-        val sun = Offset(cx, horizon - sunR * 0.15f)
+        // The sun (or moon), swelling a little with the bass.
+        val sunR = min(w, h) * l.sunR * (1f + 0.08f * f.bass)
+        val sun = Offset(w * l.sunX, h * l.sunY)
+        val glow = Color(l.glow)
         drawCircle(
-            Brush.radialGradient(listOf(Color(0x77FFB37A), Color(0x22FF8A60), Color.Transparent), center = sun, radius = sunR * 5f),
-            radius = sunR * 5f, center = sun, blendMode = BlendMode.Plus,
+            Brush.radialGradient(listOf(glow.copy(alpha = if (l.moon) 0.3f else 0.45f), glow.copy(alpha = 0.12f), Color.Transparent), center = sun, radius = sunR * 5.5f),
+            radius = sunR * 5.5f, center = sun, blendMode = BlendMode.Plus,
         )
-        drawCircle(
-            Brush.verticalGradient(listOf(Color(0xFFFFEBC6), Color(0xFFFF9A6A)), startY = sun.y - sunR, endY = sun.y + sunR),
-            radius = sunR, center = sun,
-        )
+        clipRect(0f, 0f, w, horizon) {
+            drawCircle(
+                Brush.verticalGradient(listOf(Color(l.sunTop), Color(l.sunBottom)), startY = sun.y - sunR, endY = sun.y + sunR),
+                radius = sunR, center = sun,
+            )
+            if (l.moon) {
+                // Grey seas on the moon's face.
+                for (m in 0 until 3) {
+                    val mx = floatArrayOf(-0.3f, 0.25f, -0.05f)[m]
+                    val my = floatArrayOf(-0.2f, 0.1f, 0.35f)[m]
+                    val mr = floatArrayOf(0.28f, 0.22f, 0.18f)[m]
+                    drawCircle(Color(0x59969BA0), radius = sunR * mr, center = Offset(sun.x + mx * sunR, sun.y + my * sunR))
+                }
+            }
+        }
 
         // Distant land below the horizon, lost in haze.
         drawRect(
-            Brush.verticalGradient(listOf(Color(0xFFB27A8E), Color(0xFF6E4A70)), startY = horizon, endY = horizon + h * 0.12f),
+            Brush.verticalGradient(listOf(Color(l.haze0), Color(l.haze1), Color(l.nearBottom)), startY = horizon, endY = h),
             topLeft = Offset(0f, horizon), size = Size(w, h - horizon),
         )
 
@@ -129,8 +220,8 @@ class RidgelineScene(private val rows: Int) : Scene {
                 val appear = if (k == 0) (frac * 2.5f).coerceAtMost(1f) else 1f
                 val haze = depth.pow(0.7f)
                 // Aerial perspective: far ranges take on the colour of the sky; near ones are dark.
-                val topCol = withAlpha(mixRgb(0xFF1C1428.toInt(), 0xFF8C5C80.toInt(), haze), appear)
-                val botCol = withAlpha(mixRgb(0xFF0B0814.toInt(), 0xFF5A3A62.toInt(), haze), appear)
+                val topCol = withAlpha(mixRgb(l.nearTop, l.farTop, haze), appear)
+                val botCol = withAlpha(mixRgb(l.nearBottom, l.farBottom, haze), appear)
 
                 // The ridge as a strip of triangles from crest to bottom: cheap to draw, shaded per vertex.
                 var n = 0
@@ -145,15 +236,17 @@ class RidgelineScene(private val rows: Int) : Scene {
 
                 // Backlit rim along the crest, strongest nearest the sun: a thin strip just under the crest.
                 val rimW = stroke / sqrt(z) + 0.8f
-                val rimA = 0.55f * (1f - haze) * appear
+                val rimA = 0.6f * (1f - haze) * appear
+                val rimC = l.sunX * 2f - 1f
                 n = 0
                 for (q in 0 until points) {
                     val u = q / (points - 1f) * 2f - 1f
                     val x = cx + u * halfW
                     val y = baseY - row[q] * amp
-                    val col = withAlpha(0xFFFFC49A.toInt(), rimA * (1f - u * u))
+                    val off = (u - rimC) / 1.3f
+                    val col = withAlpha(l.rim, rimA * (1f - off * off).coerceAtLeast(0f))
                     verts[2 * n] = x; verts[2 * n + 1] = y - rimW * 0.3f; colors[n] = col; n++
-                    verts[2 * n] = x; verts[2 * n + 1] = y + rimW; colors[n] = withAlpha(0xFFFFC49A.toInt(), 0f); n++
+                    verts[2 * n] = x; verts[2 * n + 1] = y + rimW; colors[n] = withAlpha(l.rim, 0f); n++
                 }
                 nc.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLE_STRIP, n * 2, verts, 0, null, 0, colors, 0, null, 0, 0, vertPaint)
 
@@ -175,10 +268,10 @@ class RidgelineScene(private val rows: Int) : Scene {
 
                 // Mist pooled in the valley in front of this ridge.
                 val mistTop = baseY - amp * 0.22f
-                val mistCol = withAlpha(0xFFC995A9.toInt(), 0.34f * (1f - depth * 0.5f) * appear)
+                val mistCol = withAlpha(l.mist, l.mistA * (1f - depth * 0.5f) * appear)
                 val mb = baseY + h * 0.01f
                 mist[0] = 0f; mist[1] = mistTop; mist[2] = w; mist[3] = mistTop; mist[4] = 0f; mist[5] = mb; mist[6] = w; mist[7] = mb
-                mistColors[0] = 0x00C995A9; mistColors[1] = 0x00C995A9; mistColors[2] = mistCol; mistColors[3] = mistCol
+                mistColors[0] = withAlpha(l.mist, 0f); mistColors[1] = mistColors[0]; mistColors[2] = mistCol; mistColors[3] = mistCol
                 nc.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLE_STRIP, 8, mist, 0, null, 0, mistColors, 0, null, 0, 0, vertPaint)
             }
         }

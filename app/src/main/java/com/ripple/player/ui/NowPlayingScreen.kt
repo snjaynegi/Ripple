@@ -145,6 +145,7 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
             artwork = np.artworkUri,
             onCycle = vm::cycleVisualizer,
             solarisStyle = vm.solarisStyle,
+            ridgelineTime = vm.ridgelineTime,
             modifier = modifier,
         )
     }
@@ -214,6 +215,11 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
             solarisStyle = vm.solarisStyle,
             onSelectSolarisStyle = {
                 vm.selectSolarisStyle(it)
+                showPicker = false
+            },
+            ridgelineTime = vm.ridgelineTime,
+            onSelectRidgelineTime = {
+                vm.selectRidgelineTime(it)
                 showPicker = false
             },
             onDismiss = { showPicker = false },

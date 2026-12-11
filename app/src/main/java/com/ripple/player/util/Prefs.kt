@@ -88,6 +88,11 @@ class Prefs(context: Context) {
         get() = sp.getString("solaris_style", null)
         set(v) = sp.edit().putString("solaris_style", v).apply()
 
+    /** Name of the chosen Ridgeline time of day (Auto, Morning, Evening, Night). */
+    var ridgelineTime: String?
+        get() = sp.getString("ridgeline_time", null)
+        set(v) = sp.edit().putString("ridgeline_time", v).apply()
+
     /**
      * Durations that MediaStore could not read, found by probing the file. Keyed by id, size and
      * modified time, so a file that was still downloading is probed again once it changes.

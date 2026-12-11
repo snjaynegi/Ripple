@@ -47,6 +47,8 @@ fun VisualizerPicker(
     onDismiss: () -> Unit,
     solarisStyle: SolarisStyle = SolarisStyle.SOLAR_GOLD,
     onSelectSolarisStyle: (SolarisStyle) -> Unit = {},
+    ridgelineTime: RidgelineTime = RidgelineTime.AUTO,
+    onSelectRidgelineTime: (RidgelineTime) -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
@@ -68,7 +70,13 @@ fun VisualizerPicker(
                     pair.forEach { kind ->
                         val modifier = Modifier.weight(1f)
                         if (kind == VisualizerKind.SOLARIS) {
-                            SolarisCard(kind == selected, solarisStyle, onSelectSolarisStyle, modifier)
+                            StyledCard(kind, kind == selected, SolarisStyle.entries, solarisStyle, { it.title }, onSelectSolarisStyle, modifier) { s ->
+                                VisualizerCanvas(kind, player = null, modifier = Modifier.fillMaxSize(), preview = true, solarisStyle = s)
+                            }
+                        } else if (kind == VisualizerKind.RIDGELINE) {
+                            StyledCard(kind, kind == selected, RidgelineTime.entries, ridgelineTime, { it.title }, onSelectRidgelineTime, modifier) { s ->
+                                VisualizerCanvas(kind, player = null, modifier = Modifier.fillMaxSize(), preview = true, ridgelineTime = s)
+                            }
                         } else {
                             PickerCard(kind.title, kind.blurb, kind == selected, onClick = { onSelect(kind) }, modifier = modifier) {
                                 VisualizerCanvas(kind, player = null, modifier = Modifier.fillMaxSize(), preview = true)
@@ -83,23 +91,29 @@ fun VisualizerPicker(
     }
 }
 
-/** Solaris comes in several looks: swipe the preview to see them, tap to use the one shown. */
+/** A visualizer with several looks: swipe the preview to see them, tap to use the one shown. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SolarisCard(selected: Boolean, current: SolarisStyle, onPick: (SolarisStyle) -> Unit, modifier: Modifier) {
-    val styles = SolarisStyle.entries
-    val pager = rememberPagerState(initialPage = current.ordinal) { styles.size }
+private fun <T> StyledCard(
+    kind: VisualizerKind,
+    selected: Boolean,
+    styles: List<T>,
+    current: T,
+    name: (T) -> String,
+    onPick: (T) -> Unit,
+    modifier: Modifier,
+    preview: @Composable (T) -> Unit,
+) {
+    val pager = rememberPagerState(initialPage = styles.indexOf(current).coerceAtLeast(0)) { styles.size }
     val shown = styles[pager.currentPage]
     PickerCard(
-        title = "Solaris · ${shown.title}",
-        blurb = VisualizerKind.SOLARIS.blurb,
+        title = "${kind.title} · ${name(shown)}",
+        blurb = kind.blurb,
         selected = selected && shown == current,
         onClick = { onPick(shown) },
         modifier = modifier,
     ) {
-        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-            VisualizerCanvas(VisualizerKind.SOLARIS, player = null, modifier = Modifier.fillMaxSize(), preview = true, solarisStyle = styles[page])
-        }
+        HorizontalPager(pager, Modifier.fillMaxSize()) { page -> preview(styles[page]) }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),

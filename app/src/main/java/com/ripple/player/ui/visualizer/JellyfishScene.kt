@@ -60,7 +60,6 @@ class JellyfishScene(count: Int, private val snowCount: Int) : Scene {
     private val strand = Path()
     private val fringe = Path()
     private val arm = Path()
-    private val ray = Path()
 
     /** How squeezed the bell is, [since] seconds after a pulse started: quick squeeze, slow release. */
     private fun squeeze(since: Float): Float =
@@ -129,22 +128,6 @@ class JellyfishScene(count: Int, private val snowCount: Int) : Scene {
                 startY = 0f, endY = h,
             ),
         )
-        // Faint light from the surface, slowly shifting.
-        for (r in 0 until 4) {
-            val x0 = w * (0.12f + 0.25f * r + 0.04f * sin(t * 0.05f + r * 1.7f))
-            val spread = w * (0.1f + 0.04f * sin(t * 0.07f + r))
-            ray.reset()
-            ray.moveTo(x0 - w * 0.025f, 0f)
-            ray.lineTo(x0 + w * 0.025f, 0f)
-            ray.lineTo(x0 + spread + w * 0.06f, h * 0.85f)
-            ray.lineTo(x0 + spread - w * 0.02f, h * 0.85f)
-            ray.close()
-            drawPath(
-                ray,
-                Brush.verticalGradient(listOf(Color(0xFF8FD8FF).copy(alpha = 0.06f), Color.Transparent), startY = 0f, endY = h * 0.85f),
-                blendMode = BlendMode.Plus,
-            )
-        }
 
         drawSnow(far = true, w = w, h = h, unit = unit)
         for (j in jellies) drawJelly(j, t, w, h, unit)
