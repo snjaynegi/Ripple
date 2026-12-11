@@ -1,10 +1,12 @@
 package com.ripple.player.ui.visualizer
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +45,8 @@ fun VisualizerPicker(
     selected: VisualizerKind,
     onSelect: (VisualizerKind) -> Unit,
     onDismiss: () -> Unit,
+    solarisStyle: SolarisStyle = SolarisStyle.SOLAR_GOLD,
+    onSelectSolarisStyle: (SolarisStyle) -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
@@ -60,7 +66,14 @@ fun VisualizerPicker(
             VisualizerKind.entries.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { kind ->
-                        PickerCard(kind, kind == selected, onClick = { onSelect(kind) }, modifier = Modifier.weight(1f))
+                        val modifier = Modifier.weight(1f)
+                        if (kind == VisualizerKind.SOLARIS) {
+                            SolarisCard(kind == selected, solarisStyle, onSelectSolarisStyle, modifier)
+                        } else {
+                            PickerCard(kind.title, kind.blurb, kind == selected, onClick = { onSelect(kind) }, modifier = modifier) {
+                                VisualizerCanvas(kind, player = null, modifier = Modifier.fillMaxSize(), preview = true)
+                            }
+                        }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -70,8 +83,49 @@ fun VisualizerPicker(
     }
 }
 
+/** Solaris comes in several looks: swipe the preview to see them, tap to use the one shown. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PickerCard(kind: VisualizerKind, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun SolarisCard(selected: Boolean, current: SolarisStyle, onPick: (SolarisStyle) -> Unit, modifier: Modifier) {
+    val styles = SolarisStyle.entries
+    val pager = rememberPagerState(initialPage = current.ordinal) { styles.size }
+    val shown = styles[pager.currentPage]
+    PickerCard(
+        title = "Solaris · ${shown.title}",
+        blurb = VisualizerKind.SOLARIS.blurb,
+        selected = selected && shown == current,
+        onClick = { onPick(shown) },
+        modifier = modifier,
+    ) {
+        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            VisualizerCanvas(VisualizerKind.SOLARIS, player = null, modifier = Modifier.fillMaxSize(), preview = true, solarisStyle = styles[page])
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            styles.indices.forEach { i ->
+                val on = i == pager.currentPage
+                Box(
+                    Modifier
+                        .size(width = if (on) 14.dp else 6.dp, height = 6.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (on) 0.95f else 0.45f)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerCard(
+    title: String,
+    blurb: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    preview: @Composable BoxScope.() -> Unit,
+) {
     val shape = RoundedCornerShape(18.dp)
     Column(
         modifier
@@ -92,7 +146,7 @@ private fun PickerCard(kind: VisualizerKind, selected: Boolean, onClick: () -> U
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color.Black),
         ) {
-            VisualizerCanvas(kind, player = null, modifier = Modifier.fillMaxSize(), preview = true)
+            preview()
             if (selected) {
                 Box(
                     Modifier
@@ -108,13 +162,15 @@ private fun PickerCard(kind: VisualizerKind, selected: Boolean, onClick: () -> U
             }
         }
         Text(
-            kind.title,
+            title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp),
         )
         Text(
-            kind.blurb,
+            blurb,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 3,

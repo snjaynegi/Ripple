@@ -1,11 +1,14 @@
 package com.ripple.player.ui.visualizer
 
+import android.graphics.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import com.ripple.player.audio.AudioFrame
 import kotlin.math.PI
 import kotlin.math.abs
@@ -32,22 +35,65 @@ class FirefliesScene(private val count: Int) : Scene {
     private val phase = FloatArray(count) { rnd.next() }
     private val rate = FloatArray(count) { 0.5f + 0.22f * rnd.next() } // flashes per second
 
-    private val starCount = 60
-    private val starX = FloatArray(starCount) { rnd.next() }
-    private val starY = FloatArray(starCount) { rnd.next() * rnd.next() * 0.45f }
-    private val starR = FloatArray(starCount) { 0.5f + rnd.next() * 1.1f }
-
-    private val treeLine = FloatArray(97) { i ->
-        val x = i / 96f
-        0.56f - 0.05f * (0.5f + 0.5f * sin(x * 4.1f + 0.7f)) -
-            0.035f * abs(sin(x * 23f + 1.3f)) - 0.016f * abs(sin(x * 61f))
-    }
-    private val bladeCount = 120
+    private val bladeCount = 170
     private val bladeX = FloatArray(bladeCount) { rnd.next() }
-    private val bladeH = FloatArray(bladeCount) { 0.04f + 0.2f * rnd.next() * rnd.next() }
-    private val bladeLean = FloatArray(bladeCount) { (rnd.next() - 0.5f) * 0.05f }
-    private val trees = Path()
-    private val grass = Path()
+    private val bladeH = FloatArray(bladeCount) { 0.03f + 0.2f * rnd.next() * rnd.next() }
+    private val bladeLean = FloatArray(bladeCount) { (rnd.next() - 0.5f) * 0.06f }
+    private val bladeW = FloatArray(bladeCount) { 0.5f + rnd.next() }
+    // Wild flowers on tall stems: [x, height, head size]
+    private val flowers = Array(7) { floatArrayOf(rnd.next(), 0.14f + 0.1f * rnd.next(), 0.6f + 0.6f * rnd.next()) }
+
+    /** Night sky, a forest edge of broadleaf crowns and spruce, mist at its foot, and the meadow. */
+    private val sceneArt = Backdrop(0.5f) { c, bw, bh -> paintScene(c, bw, bh) }
+
+    private fun treeTop(u: Float): Float {
+        // Broad, lumpy crowns of broadleaf trees...
+        var top = 0.50f - 0.07f * Noise.fbm(u * 3f, 0.3f, 61, 3) - 0.05f * Noise.fbm(u * 11f, 0.7f, 62, 3)
+        // ...broken here and there by the spire of a spruce.
+        val cell = (u * 9f).toInt()
+        if (cellRand(cell, 1, 63) > 0.55f) {
+            val cxu = (cell + 0.3f + 0.4f * cellRand(cell, 2, 64)) / 9f
+            val d = abs(u - cxu) * 9f
+            val spire = 0.43f - 0.06f * cellRand(cell, 3, 65) + d * 0.5f
+            if (spire < top) top = spire
+        }
+        return top
+    }
+
+    private fun paintScene(c: Canvas, bw: Int, bh: Int) {
+        val tops = FloatArray(bw) { treeTop(it / bw.toFloat()) }
+        c.drawBitmap(paintBitmap(bw, bh) { i, j ->
+            val u = i / bw.toFloat()
+            val v = j / bh.toFloat()
+            val leafEdge = (Noise.fbm(u * 70f, v * 70f, 66, 3) - 0.5f) * 0.03f
+            when {
+                v < tops[i] + leafEdge -> {
+                    var col = if (v < 0.33f) mixRgb(0xFF03050E.toInt(), 0xFF0A1428.toInt(), v / 0.33f)
+                    else mixRgb(0xFF0A1428.toInt(), 0xFF17263C.toInt(), (v - 0.33f) / 0.2f)
+                    val r = cellRand(i, j, 67)
+                    if (r > 0.992f) col = mixRgb(col, 0xFFEAF0FF.toInt(), (r - 0.985f) * 50f * (1f - v * 1.4f).coerceAtLeast(0f))
+                    col
+                }
+                v < MEADOW -> {
+                    // Inside the wood: almost black, with a hint of leaf texture.
+                    val leaf = Noise.fbm(u * 90f, v * 90f, 68, 2)
+                    var col = mixRgb(0xFF03060B.toInt(), 0xFF0A1218.toInt(), leaf * 0.6f)
+                    // Mist lying along the foot of the trees.
+                    col = mixRgb(col, 0xFF22324A.toInt(), smooth(MEADOW - 0.09f, MEADOW, v) * 0.45f * (0.7f + 0.6f * Noise.fbm(u * 4f, v * 8f, 69, 3)))
+                    col
+                }
+                else -> {
+                    // Meadow: fine vertical grass texture, darker toward the viewer.
+                    val k = (v - MEADOW) / (1f - MEADOW)
+                    val g = Noise.value(u * (220f + 300f * k), v * 18f, 70)
+                    var col = mixRgb(0xFF0E1C22.toInt(), 0xFF050B0C.toInt(), k)
+                    col = mixRgb(col, if (g > 0.5f) 0xFF1B3028.toInt() else 0xFF020506.toInt(), abs(g - 0.5f) * 0.7f)
+                    col = mixRgb(col, 0xFF22324A.toInt(), (1f - smooth(0f, 0.12f, k)) * 0.4f)
+                    col
+                }
+            }
+        }, 0f, 0f, null)
+    }
 
     override fun update(f: AudioFrame, dt: Float, t: Float) {
         // Kuramoto order parameter: how in step the swarm is (r) and its average phase (mean).
@@ -77,31 +123,16 @@ class FirefliesScene(private val count: Int) : Scene {
     override fun DrawScope.render(f: AudioFrame, t: Float) {
         val w = size.width
         val h = size.height
-        drawRect(
-            Brush.verticalGradient(
-                0f to Color(0xFF03050E), 0.55f to Color(0xFF0A1428), 1f to Color(0xFF16243A),
-                startY = 0f, endY = h * 0.6f,
-            ),
-        )
-        for (i in 0 until starCount) {
-            val a = 0.25f + 0.2f * sin(t * (0.8f + starR[i]) + i)
-            drawCircle(Color.White.copy(alpha = a), radius = starR[i], center = Offset(starX[i] * w, starY[i] * h))
-        }
-
-        trees.reset()
-        trees.moveTo(0f, h)
-        for (i in treeLine.indices) trees.lineTo(i / (treeLine.size - 1f) * w, treeLine[i] * h)
-        trees.lineTo(w, h)
-        trees.close()
-        drawPath(trees, Color(0xFF050A12))
+        val art = sceneArt.get(w, h)
+        if (art != null) drawBitmapRect(art, 0f, 0f, w, h) else drawRect(Color(0xFF050A12))
 
         // The flashes light the meadow: the more fireflies flash at once, the brighter it gets.
         var lit = 0f
-        for (i in 0 until count) lit += exp(-phase[i] * 10f)
+        for (i in 0 until count) lit += exp(-phase[i] * 14f)
         lit /= count
         drawRect(
             Brush.verticalGradient(
-                listOf(Color.Transparent, Color(0xFFB8F04A).copy(alpha = (0.35f * lit).coerceAtMost(0.22f))),
+                listOf(Color.Transparent, Color(0xFFB8F04A).copy(alpha = (0.3f * lit).coerceAtMost(0.16f))),
                 startY = h * 0.45f, endY = h,
             ),
             blendMode = BlendMode.Plus,
@@ -109,7 +140,8 @@ class FirefliesScene(private val count: Int) : Scene {
 
         val unit = size.minDimension / 360f
         for (i in 0 until count) {
-            val b = exp(-phase[i] * 10f)
+            // A real flash is brief (about a tenth of a second) and the insect is all but invisible between.
+            val b = exp(-phase[i] * 14f)
             val d = depth[i]
             val s = seed[i]
             val x = (homeX[i] + 0.035f * sin(t * 0.23f + s) + 0.015f * sin(t * 0.61f + s * 2f)) * w
@@ -118,31 +150,58 @@ class FirefliesScene(private val count: Int) : Scene {
             val c = Offset(x, y)
             val core = (0.8f + 1.4f * d) * unit
             if (b > 0.02f) {
-                drawCircle(Color(0xFFC6F25A).copy(alpha = 0.2f * b * d), radius = core * 9f, center = c, blendMode = BlendMode.Plus)
-                drawCircle(Color(0xFFE9FF9E).copy(alpha = 0.45f * b), radius = core * 3.2f, center = c, blendMode = BlendMode.Plus)
+                // Soft glow built from a few faint layers, so it has no visible edge.
+                for (g in 1..4) drawCircle(Color(0xFFC6F25A).copy(alpha = 0.035f * b * d), radius = core * (3f + 2.4f * g), center = c, blendMode = BlendMode.Plus)
+                drawCircle(Color(0xFFE2FF7A).copy(alpha = 0.5f * b), radius = core * 2.4f, center = c, blendMode = BlendMode.Plus)
             }
-            drawCircle(Color(0xFFF2FFB0).copy(alpha = (0.1f + 0.9f * b) * (0.5f + 0.5f * d)), radius = core, center = c)
+            drawCircle(Color(0xFFF4FFB8).copy(alpha = (0.1f + 0.9f * b) * (0.5f + 0.5f * d)), radius = core, center = c)
         }
 
-        // Grass in front, swaying in the breeze and pushed by the bass.
-        grass.reset()
+        // Grass in front, swaying in the breeze and pushed by the bass. Each blade is three
+        // triangles tapering to a tip, sent to the GPU in one batch.
         val base = h * 1.01f
-        val half = 0.006f * w
+        var n = 0
+        fun v(x: Float, y: Float) { gv[2 * n] = x; gv[2 * n + 1] = y; n++ }
+        fun blade(bx: Float, half: Float, bh: Float, sway: Float) {
+            val mx = bx + sway * 0.35f
+            val my = base - bh * 0.55f
+            val tx = bx + sway
+            val ty = base - bh
+            v(bx - half, base); v(bx + half, base); v(mx - half * 0.6f, my)
+            v(bx + half, base); v(mx + half * 0.6f, my); v(mx - half * 0.6f, my)
+            v(mx - half * 0.6f, my); v(mx + half * 0.6f, my); v(tx, ty)
+        }
         for (k in 0 until bladeCount) {
-            val bx = bladeX[k] * w
-            val bh = bladeH[k] * h
             val sway = (0.012f * sin(t * 0.9f + bladeX[k] * 9f) +
                 0.03f * f.bass * sin(t * 2.3f + bladeX[k] * 13f) + bladeLean[k]) * h
-            grass.moveTo(bx - half, base)
-            grass.quadraticBezierTo(bx - half * 0.3f + sway * 0.3f, base - bh * 0.6f, bx + sway, base - bh)
-            grass.quadraticBezierTo(bx + half * 0.3f + sway * 0.3f, base - bh * 0.6f, bx + half, base)
-            grass.close()
+            blade(bladeX[k] * w, 0.004f * w * bladeW[k], bladeH[k] * h, sway)
+        }
+        // Tall stems with flower heads (like yarrow), swaying a little slower than the grass.
+        val heads = ArrayList<Offset>(flowers.size)
+        for (fl in flowers) {
+            val sway = (0.015f * sin(t * 0.7f + fl[0] * 7f) + 0.02f * f.bass * sin(t * 1.9f + fl[0] * 11f)) * h
+            blade(fl[0] * w, 1.3f, fl[1] * h, sway)
+            heads += Offset(fl[0] * w + sway, base - fl[1] * h)
         }
         drawRect(Color(0xFF02040A), topLeft = Offset(0f, h * 0.965f))
-        drawPath(grass, Color(0xFF02040A))
+        drawIntoCanvas {
+            it.nativeCanvas.drawVertices(android.graphics.Canvas.VertexMode.TRIANGLES, n * 2, gv, 0, null, 0, null, 0, null, 0, 0, grassPaint)
+        }
+        for ((fi, hd) in heads.withIndex()) {
+            val r = 0.012f * w * flowers[fi][2]
+            for (q in 0 until 9) {
+                val a = q * 0.7f
+                val ring = (q % 3) * 0.5f
+                drawCircle(Color(0xFF02040A), radius = r * 0.35f, center = Offset(hd.x + cos(a) * r * ring, hd.y + sin(a) * r * 0.4f * ring))
+            }
+        }
     }
 
+    private val gv = FloatArray((bladeCount + 8) * 18)
+    private val grassPaint = android.graphics.Paint().apply { color = 0xFF02040A.toInt(); isAntiAlias = true }
+
     private companion object {
+        const val MEADOW = 0.6f
         const val TWO_PI = (2 * PI).toFloat()
     }
 }

@@ -52,18 +52,20 @@ enum class VisualizerKind(val title: String, val blurb: String) {
     RIDGELINE("Ridgeline", "The last few seconds of the song as mountain ranges fading into dusk."),
     FIREFLIES("Fireflies", "A meadow of fireflies that slowly fall into step with the beat and flash together."),
     MURMURATION("Murmuration", "A flock of starlings that swirls with the music and scatters from a hawk on big kicks."),
-    JELLYFISH("Jellyfish", "Glowing jellyfish in the deep sea, each pulsing to its own part of the sound.");
+    JELLYFISH("Jellyfish", "Glowing jellyfish in the deep sea, each pulsing to its own part of the sound."),
+    SOLARIS("Solaris", "A blazing sun in a nebula. Swipe the preview for 5 styles.");
 
     /** [preview] scenes are lighter: they run several at once in the picker. */
     fun create(preview: Boolean): Scene = when (this) {
         HALO -> HaloScene(drawDisc = preview)
         SHORELINE -> ShorelineScene()
         AURORA -> AuroraScene(columns = if (preview) 60 else 110)
-        RAINFALL -> RainfallScene(gridWidth = if (preview) 72 else 128)
+        RAINFALL -> RainfallScene(gridWidth = if (preview) 72 else 160)
         RIDGELINE -> RidgelineScene(rows = if (preview) 22 else 34)
         FIREFLIES -> FirefliesScene(count = if (preview) 45 else 110)
-        MURMURATION -> MurmurationScene(count = if (preview) 180 else 450)
+        MURMURATION -> MurmurationScene(count = if (preview) 260 else 900)
         JELLYFISH -> JellyfishScene(count = if (preview) 4 else 7, snowCount = if (preview) 40 else 120)
+        SOLARIS -> SolarisScene(preview)
     }
 
     companion object {
@@ -76,8 +78,15 @@ enum class VisualizerKind(val title: String, val blurb: String) {
  * so picker cards animate even while nothing is playing.
  */
 @Composable
-fun VisualizerCanvas(kind: VisualizerKind, player: Player?, modifier: Modifier = Modifier, preview: Boolean = false) {
+fun VisualizerCanvas(
+    kind: VisualizerKind,
+    player: Player?,
+    modifier: Modifier = Modifier,
+    preview: Boolean = false,
+    solarisStyle: SolarisStyle = SolarisStyle.SOLAR_GOLD,
+) {
     val scene = remember(kind, preview) { kind.create(preview) }
+    (scene as? SolarisScene)?.style = solarisStyle
     val frame = remember { AudioFrame() }
     val features = remember { AudioFeatures() }
     val synthetic = remember { SyntheticAudio() }
@@ -116,6 +125,7 @@ fun VisualizerStage(
     artwork: Any?,
     onCycle: (step: Int) -> Unit,
     modifier: Modifier = Modifier,
+    solarisStyle: SolarisStyle = SolarisStyle.SOLAR_GOLD,
 ) {
     val cycle by rememberUpdatedState(onCycle)
     var label by remember { mutableStateOf<String?>(null) }
@@ -153,7 +163,7 @@ fun VisualizerStage(
                 Artwork(model = artwork, modifier = Modifier.fillMaxSize(0.52f).clip(CircleShape))
             }
         } else {
-            VisualizerCanvas(kind, player, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
+            VisualizerCanvas(kind, player, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), solarisStyle = solarisStyle)
         }
 
         AnimatedVisibility(

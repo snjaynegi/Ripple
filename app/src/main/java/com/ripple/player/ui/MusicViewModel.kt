@@ -22,6 +22,7 @@ import com.ripple.player.data.BloomStore
 import com.ripple.player.data.MediaRepository
 import com.ripple.player.data.VideoItem
 import com.ripple.player.playback.PlaybackService
+import com.ripple.player.ui.visualizer.SolarisStyle
 import com.ripple.player.ui.visualizer.VisualizerKind
 import com.ripple.player.util.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -281,6 +282,16 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     fun selectVisualizer(kind: VisualizerKind) {
         visualizer = kind
         prefs.visualizer = kind.name
+    }
+
+    var solarisStyle by mutableStateOf(SolarisStyle.fromName(prefs.solarisStyle))
+        private set
+
+    /** Picking a Solaris look also switches to Solaris. */
+    fun selectSolarisStyle(style: SolarisStyle) {
+        solarisStyle = style
+        prefs.solarisStyle = style.name
+        selectVisualizer(VisualizerKind.SOLARIS)
     }
 
     fun cycleVisualizer(step: Int) {

@@ -1,10 +1,14 @@
 package com.ripple.player.ui.visualizer
 
+import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -32,6 +36,8 @@ class MurmurationScene(private val count: Int) : Scene {
     private val vy = FloatArray(count) { (rnd.next() - 0.5f) * 0.06f }
     private val bank = FloatArray(count)
     private val flap = FloatArray(count) { rnd.next() * 6.28f }
+    /** Apparent size: the flock has depth, so some birds are nearer than others. */
+    private val near = FloatArray(count) { 0.6f + 0.7f * rnd.next() }
 
     // Uniform grid so each bird only looks at birds close by.
     private val cols = 48
@@ -57,14 +63,56 @@ class MurmurationScene(private val count: Int) : Scene {
         strokeCap = Paint.Cap.ROUND
         color = 0xE6120E18.toInt()
     }
-    private val hills = Path()
-    private val hedge = Path()
     private val hawk = Path()
+    private val reeds = Path()
+    private val reedX = FloatArray(70) { rnd.next() }
+    private val reedH = FloatArray(70) { 0.06f + 0.14f * rnd.next() }
+    private val reedHead = BooleanArray(70) { rnd.next() < 0.35f }
 
-    private val hedgeLine = FloatArray(81) { i ->
-        val x = i / 80f
-        0.86f - 0.012f * abs(sin(x * 41f)) - 0.008f * abs(sin(x * 97f + 1f)) -
-            0.05f * maxOf(0f, sin(x * 7.3f + 2f)).let { it * it * it * it }
+    /** Dusk sky with lit cloud, hazy hills, a line of trees, and marsh water mirroring the sky. */
+    private val sceneArt = Backdrop(0.5f) { c, bw, bh -> paintScene(c, bw, bh) }
+
+    private fun skyAt(u: Float, v: Float, aspectU: Float): Int {
+        var col = when {
+            v < 0.45f -> mixRgb(0xFF1B2440.toInt(), 0xFF55506F.toInt(), v / 0.45f)
+            v < 0.7f -> mixRgb(0xFF55506F.toInt(), 0xFFC88A6E.toInt(), (v - 0.45f) / 0.25f)
+            else -> mixRgb(0xFFC88A6E.toInt(), 0xFFF2B47A.toInt(), ((v - 0.7f) / 0.12f).coerceAtMost(1f))
+        }
+        // Layers of thin cloud, edges lit by the sun low on the right.
+        val n = Noise.fbm(u * 2.5f * aspectU + Noise.fbm(u * 2f, v * 2f, 4, 2), v * 7f, 5, 5)
+        val dens = smooth(0.5f, 0.72f, n) * smooth(0.08f, 0.3f, v) * (1f - smooth(0.68f, 0.78f, v))
+        if (dens > 0f) {
+            val dx = u - 0.7f
+            val dy = v - 0.8f
+            val glow = kotlin.math.exp(-(dx * dx + dy * dy) * 6f)
+            col = mixRgb(col, mixRgb(0xFF3E3550.toInt(), 0xFFFFC48E.toInt(), (v * 0.7f + glow * 0.6f).coerceIn(0f, 1f)), dens * 0.75f)
+        }
+        return col
+    }
+
+    private fun paintScene(c: Canvas, bw: Int, bh: Int) {
+        val a = bw / bh.toFloat()
+        c.drawBitmap(paintBitmap(bw, bh) { i, j ->
+            val u = i / bw.toFloat()
+            val v = j / bh.toFloat()
+            val hill = 0.79f - 0.03f * Noise.fbm(u * 3f, 0.4f, 31, 3)
+            val trees = 0.805f - 0.03f * Noise.fbm(u * 6f * a, 0.8f, 32, 4) - 0.035f * smooth(0.45f, 0.8f, Noise.fbm(u * 3f * a, 0.3f, 33, 2)) * (0.6f + 0.6f * Noise.fbm(u * 40f * a, 0.5f, 36, 3))
+            when {
+                v < hill -> skyAt(u, v, a)
+                v < trees -> mixRgb(skyAt(u, hill, a), 0xFF5C4660.toInt(), 0.7f) // hills in haze
+                v < WATER -> {
+                    val leaf = Noise.fbm(u * 80f, v * 80f, 34, 2)
+                    mixRgb(0xFF18121E.toInt(), 0xFF2A2030.toInt(), leaf * 0.7f)
+                }
+                else -> {
+                    // Still marsh water: the sky mirrored, darker, broken by faint ripples.
+                    val mv = 2f * WATER - v + (Noise.value(u * 30f, v * 400f, 35) - 0.5f) * 0.01f
+                    val sky = if (mv < trees) skyAt(u, mv.coerceAtLeast(0f), a) else 0xFF18121E.toInt()
+                    val k = (v - WATER) / (1f - WATER)
+                    mixRgb(sky, 0xFF141019.toInt(), 0.35f + 0.4f * k)
+                }
+            }
+        }, 0f, 0f, null)
     }
 
     override fun update(f: AudioFrame, dt: Float, t: Float) {
@@ -195,44 +243,42 @@ class MurmurationScene(private val count: Int) : Scene {
         val h = size.height
         aspect = (w / h).coerceIn(0.4f, 3.4f)
 
-        drawRect(
-            Brush.verticalGradient(
-                0f to Color(0xFF1B2440), 0.45f to Color(0xFF55506F), 0.7f to Color(0xFFC88A6E), 0.84f to Color(0xFFF2B47A),
-                startY = 0f, endY = h * 0.86f,
-            ),
-        )
-        val sun = Offset(w * 0.7f, h * 0.8f)
+        val sun = Offset(w * 0.7f, h * 0.78f)
+        val art = sceneArt.get(w, h)
+        if (art != null) drawBitmapRect(art, 0f, 0f, w, h) else drawRect(Color(0xFF55506F))
+        // The sun sinking into haze behind the trees, glowing with the music.
         drawCircle(
-            Brush.radialGradient(listOf(Color(0xFFFFD49A).copy(alpha = 0.45f + 0.2f * f.energy), Color.Transparent), center = sun, radius = h * 0.32f),
-            radius = h * 0.32f, center = sun,
+            Brush.radialGradient(listOf(Color(0xFFFFD49A).copy(alpha = 0.35f + 0.2f * f.energy), Color.Transparent), center = sun, radius = h * 0.3f),
+            radius = h * 0.3f, center = sun, blendMode = BlendMode.Plus,
         )
-        drawCircle(Color(0xFFFFE2B5), radius = h * 0.05f, center = sun)
-
-        hills.reset()
-        hills.moveTo(0f, h)
-        for (i in 0..40) {
-            val u = i / 40f
-            hills.lineTo(u * w, h * (0.8f - 0.025f * sin(u * 5.1f + 0.4f) - 0.015f * sin(u * 11f)))
+        drawCircle(
+            Brush.verticalGradient(listOf(Color(0xFFFFEAC4), Color(0xFFFFB574)), startY = sun.y - h * 0.035f, endY = sun.y + h * 0.035f),
+            radius = h * 0.035f, center = sun,
+        )
+        // Trees standing in front of the lower part of the sun.
+        val art2 = art
+        if (art2 != null) {
+            val top = sun.y + h * 0.005f
+            drawIntoCanvas {
+                val src = android.graphics.Rect(0, (top / h * art2.height).toInt(), art2.width, art2.height)
+                it.nativeCanvas.drawBitmap(art2, src, android.graphics.RectF(0f, top, w, h), null)
+            }
         }
-        hills.lineTo(w, h)
-        hills.close()
-        drawPath(hills, Color(0xFF4A3A52))
-
-        hedge.reset()
-        hedge.moveTo(0f, h)
-        for (i in hedgeLine.indices) hedge.lineTo(i / (hedgeLine.size - 1f) * w, hedgeLine[i] * h)
-        hedge.lineTo(w, h)
-        hedge.close()
-        drawPath(hedge, Color(0xFF15101A))
+        // Its path on the water.
+        drawRect(
+            Brush.horizontalGradient(listOf(Color(0x00FFC88E), Color(0x55FFC88E), Color(0x00FFC88E)), startX = sun.x - h * 0.05f, endX = sun.x + h * 0.05f),
+            topLeft = Offset(sun.x - h * 0.05f, h * WATER), size = androidx.compose.ui.geometry.Size(h * 0.1f, h * (1f - WATER)),
+            blendMode = BlendMode.Plus,
+        )
 
         val unit = h / 600f
-        birdPaint.strokeWidth = 1.7f * unit
+        birdPaint.strokeWidth = 1.3f * unit
         for (i in 0 until count) {
             val sp = sqrt(vx[i] * vx[i] + vy[i] * vy[i]) + 1e-6f
             // Wings lie across the direction of flight.
             val px = -vy[i] / sp
             val py = vx[i] / sp
-            val span = unit * (1.2f + 1.6f * abs(sin(t * 13f + flap[i]))) * (1f - 0.65f * bank[i])
+            val span = unit * (0.9f + 1.4f * abs(sin(t * 13f + flap[i]))) * (1f - 0.65f * bank[i]) * near[i]
             val bx = x[i] * h
             val by = y[i] * h
             segs[4 * i] = bx - px * span
@@ -258,9 +304,35 @@ class MurmurationScene(private val count: Int) : Scene {
             hawk.close()
             drawPath(hawk, Color(0xFF0C0910))
         }
+
+        // Reeds in the foreground, bending in the breeze and with the bass.
+        reeds.reset()
+        for (k in reedX.indices) {
+            val bx = reedX[k] * w
+            val top = h * (1f - reedH[k])
+            val sway = (0.01f * sin(t * 0.8f + reedX[k] * 9f) + 0.015f * f.bass * sin(t * 2f + k)) * h
+            reeds.moveTo(bx, h)
+            reeds.quadraticBezierTo(bx, h - reedH[k] * h * 0.5f, bx + sway, top)
+            if (reedHead[k]) {
+                // A bulrush head: a dark cylinder near the top of the stem.
+                reeds.moveTo(bx + sway * 0.85f, top + reedH[k] * h * 0.12f)
+                reeds.lineTo(bx + sway * 0.95f, top + reedH[k] * h * 0.03f)
+            }
+        }
+        drawPath(reeds, Color(0xFF0E0A12), style = Stroke(width = unit * 1.6f, cap = StrokeCap.Round))
+        for (k in reedX.indices) if (reedHead[k]) {
+            val bx = reedX[k] * w
+            val top = h * (1f - reedH[k])
+            val sway = (0.01f * sin(t * 0.8f + reedX[k] * 9f) + 0.015f * f.bass * sin(t * 2f + k)) * h
+            drawLine(
+                Color(0xFF1A1016), Offset(bx + sway * 0.85f, top + reedH[k] * h * 0.14f), Offset(bx + sway * 0.96f, top + reedH[k] * h * 0.03f),
+                strokeWidth = unit * 5f, cap = StrokeCap.Round,
+            )
+        }
     }
 
     private companion object {
+        const val WATER = 0.83f
         const val CELL = 0.075f
         const val R2 = CELL * CELL
         const val S2 = 0.02f * 0.02f

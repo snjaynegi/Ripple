@@ -83,6 +83,11 @@ class Prefs(context: Context) {
         get() = sp.getString("visualizer", null)
         set(v) = sp.edit().putString("visualizer", v).apply()
 
+    /** Name of the chosen Solaris look (Solar Gold, Eclipse...). */
+    var solarisStyle: String?
+        get() = sp.getString("solaris_style", null)
+        set(v) = sp.edit().putString("solaris_style", v).apply()
+
     /**
      * Durations that MediaStore could not read, found by probing the file. Keyed by id, size and
      * modified time, so a file that was still downloading is probed again once it changes.

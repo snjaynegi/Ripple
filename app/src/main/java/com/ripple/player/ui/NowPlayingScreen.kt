@@ -144,6 +144,7 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
             player = controller,
             artwork = np.artworkUri,
             onCycle = vm::cycleVisualizer,
+            solarisStyle = vm.solarisStyle,
             modifier = modifier,
         )
     }
@@ -208,6 +209,11 @@ fun NowPlayingScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenSound: () ->
             selected = vm.visualizer,
             onSelect = {
                 vm.selectVisualizer(it)
+                showPicker = false
+            },
+            solarisStyle = vm.solarisStyle,
+            onSelectSolarisStyle = {
+                vm.selectSolarisStyle(it)
                 showPicker = false
             },
             onDismiss = { showPicker = false },

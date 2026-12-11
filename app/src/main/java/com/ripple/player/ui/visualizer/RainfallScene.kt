@@ -2,6 +2,10 @@ package com.ripple.player.ui.visualizer
 
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -18,6 +22,7 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -55,6 +60,12 @@ class RainfallScene(private val gridWidth: Int) : Scene {
     private val leafAngle = floatArrayOf(20f, 140f, 260f)
     private val leafSize = floatArrayOf(1f, 0.8f, 0.65f)
 
+    /** What the water mirrors: night sky, clouds, the moon and overhanging branches. */
+    private var env = IntArray(0)
+    private var envW = 0
+    private var envH = 0
+    private val hits = ArrayList<FloatArray>() // [x, y, age, size] bright crowns where drops land
+
     private fun ensureGrid() {
         val want = (gridWidth * aspect).roundToInt().coerceIn(24, gridWidth * 3)
         if (want == gh) return
@@ -67,6 +78,34 @@ class RainfallScene(private val gridWidth: Int) : Scene {
     }
 
     /** A drop at (cx, cy), both 0..1, with a cosine-shaped dent [radius] cells wide. */
+    private fun buildEnv() {
+        if (envW == gw && envH == gh) return
+        envW = gw
+        envH = gh
+        env = IntArray(gw * gh) { i ->
+            val u = (i % gw) / gw.toFloat()
+            val v = (i / gw) / gw.toFloat()          // square units, so the moon stays round
+            val vv = (i / gw) / gh.toFloat()
+            var col = mixRgb(rgb(6, 15, 30), rgb(12, 30, 50), vv)
+            val mx = u - 0.68f
+            val my = v - 0.2f * gh / gw
+            val d = sqrt(mx * mx + my * my)
+            // Thin clouds, brightest near the moon.
+            val cl = smooth(0.45f, 0.8f, Noise.fbm(u * 3f, v * 4f, 9, 5))
+            col = mixRgb(col, rgb(70, 86, 104), cl * (0.25f + 0.5f * exp(-d * 6f)))
+            // Moonglow and the moon itself, with faint grey seas on its face.
+            col = mixRgb(col, rgb(150, 165, 175), exp(-d * 9f) * 0.55f)
+            val disc = smooth(0.06f, 0.045f, d)
+            if (disc > 0f) {
+                val seas = smooth(0.5f, 0.65f, Noise.fbm(mx * 40f, my * 40f, 4, 3))
+                col = mixRgb(col, mixRgb(rgb(240, 238, 222), rgb(190, 192, 185), seas * 0.6f), disc)
+            }
+            // The dark bank and reeds mirrored along the far edge.
+            col = mixRgb(col, rgb(3, 8, 10), smooth(0.1f, 0.0f, v - 0.05f * Noise.fbm(u * 6f, 0.3f, 21, 3)) * 0.85f)
+            col
+        }
+    }
+
     private fun drop(cx: Float, cy: Float, radius: Float, strength: Float) {
         val gx = cx * (gw - 1)
         val gy = cy * (gh - 1)
@@ -116,8 +155,20 @@ class RainfallScene(private val gridWidth: Int) : Scene {
             val y = 0.3f + 0.4f * rnd.next()
             drop(x, y, 4.5f, 1.5f + 5f * f.bassHit)
             splash(x, y, (8 + 14 * f.bassHit).toInt(), 0.6f + f.bassHit)
+            hits += floatArrayOf(x, y, 0f, 1f)
         }
-        if (f.midHit > 0f) drop(rnd.next(), rnd.next(), 2.6f, 0.8f + 2.5f * f.midHit)
+        if (f.midHit > 0f) {
+            val x = rnd.next()
+            val y = rnd.next()
+            drop(x, y, 2.6f, 0.8f + 2.5f * f.midHit)
+            hits += floatArrayOf(x, y, 0f, 0.6f)
+        }
+        val hi = hits.iterator()
+        while (hi.hasNext()) {
+            val h = hi.next()
+            h[2] += dt
+            if (h[2] > 0.3f) hi.remove()
+        }
         if (f.trebleHit > 0f) repeat(3) { drop(rnd.next(), rnd.next(), 1.4f, 1.1f) }
         var drizzle = dt * (0.8f + 10f * f.treble)
         while (drizzle > 0f) {
@@ -154,16 +205,9 @@ class RainfallScene(private val gridWidth: Int) : Scene {
     override fun DrawScope.render(f: AudioFrame, t: Float) {
         if (size.width > 0f) aspect = size.height / size.width
 
-        val moonX = gw * 0.68f
-        val moonY = gh * 0.2f
-        val sigX = gw * 0.045f
-        val sigY = gw * 0.16f
+        buildEnv()
         val tintG = 0.85f + 0.15f * f.brightness
         for (y in 0 until gh) {
-            val vy = y / (gh - 1f)
-            val br = 5f + 6f * vy
-            val bg = 15f + 26f * vy
-            val bb = 28f + 30f * vy
             val row = y * gw
             val up = if (y > 0) -gw else 0
             val down = if (y < gh - 1) gw else 0
@@ -173,14 +217,15 @@ class RainfallScene(private val gridWidth: Int) : Scene {
                 val r = if (x < gw - 1) i + 1 else i
                 val sx = cur[r] - cur[l]
                 val sy = cur[i + down] - cur[i + up]
-                val light = (-sx * 0.55f - sy * 0.75f) * 85f
-                val spec = light.coerceIn(-40f, 170f)
-                val mx = (x + sx * 16f - moonX) / sigX
-                val my = (y + sy * 16f - moonY) / sigY
-                val moon = exp(-(mx * mx + my * my)) * 230f
-                val red = (br + spec * 0.55f + moon).toInt().coerceIn(0, 255)
-                val green = (bg + spec * 0.85f * tintG + moon * 0.95f).toInt().coerceIn(0, 255)
-                val blue = (bb + spec + moon * 0.8f).toInt().coerceIn(0, 255)
+                val light = (-sx * 0.55f - sy * 0.75f) * 60f
+                val spec = light.coerceIn(-30f, 120f)
+                // The reflection is shifted by the slope, as a real rippled mirror bends it.
+                val ex = (x + (sx * 22f).toInt()).coerceIn(0, gw - 1)
+                val ey = (y + (sy * 22f).toInt()).coerceIn(0, gh - 1)
+                val e = env[ey * gw + ex]
+                val red = (((e shr 16) and 255) * 0.85f + spec * 0.45f).toInt().coerceIn(0, 255)
+                val green = (((e shr 8) and 255) * 0.85f + spec * 0.7f * tintG).toInt().coerceIn(0, 255)
+                val blue = ((e and 255) * 0.9f + spec * 0.85f).toInt().coerceIn(0, 255)
                 pixels[i] = (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
             }
         }
@@ -194,17 +239,21 @@ class RainfallScene(private val gridWidth: Int) : Scene {
 
         val w = size.width
         val h = size.height
-        val leafBase = min(w, h) * 0.07f
+        val leafBase = min(w, h) * 0.075f
         for (i in 0 until 3) {
             val c = Offset(leafX[i] * w, leafY[i] * h)
             val s = leafBase * leafSize[i]
-            rotate(leafAngle[i], pivot = c) {
-                drawOval(Color(0x55000000), topLeft = Offset(c.x - s + 3f, c.y - s * 0.8f + 4f), size = Size(s * 2f, s * 1.6f))
-                drawOval(Color(0xFF1F4A33), topLeft = Offset(c.x - s, c.y - s * 0.8f), size = Size(s * 2f, s * 1.6f))
-                drawOval(Color(0xFF2E6B48), topLeft = Offset(c.x - s * 0.8f, c.y - s * 0.62f), size = Size(s * 1.6f, s * 1.24f))
-                // The notch that makes it read as a lily pad.
-                drawLine(Color(0xFF0B1A24), c, Offset(c.x + s, c.y), strokeWidth = s * 0.12f)
-            }
+            rotate(leafAngle[i], pivot = c) { drawLilyPad(c, s, i) }
+        }
+        val fl = Offset(leafX[0] * w - leafBase * 0.15f, leafY[0] * h - leafBase * 0.1f)
+        drawWaterLily(fl, leafBase * 0.55f, t)
+
+        for (hh in hits) {
+            val k = hh[2] / 0.3f
+            drawCircle(
+                Color(0xFFE6F6FF).copy(alpha = 0.55f * (1f - k)), radius = min(w, h) * (0.008f + 0.03f * k) * hh[3],
+                center = Offset(hh[0] * w, hh[1] * h), style = Stroke(width = 1.5f + 2f * (1f - k)),
+            )
         }
 
         val dot = min(w, h) * 0.006f
@@ -214,6 +263,82 @@ class RainfallScene(private val gridWidth: Int) : Scene {
                 Color(0xFFDDF4FF).copy(alpha = (spLife[k] * 1.6f).coerceAtMost(0.8f)),
                 radius = dot, center = Offset(spX[k] * w, spY[k] * h),
             )
+        }
+    }
+
+    /** A lily pad from above: round with a V cut to the centre, radial veins, a reddish rim and a wet sheen. */
+    private fun DrawScope.drawLilyPad(c: Offset, s: Float, seed: Int) {
+        val rect = Rect(c.x - s, c.y - s, c.x + s, c.y + s)
+        val pad = Path().apply {
+            moveTo(c.x, c.y)
+            arcTo(rect, 10f, 340f, false)
+            close()
+        }
+        val shadow = Path().apply { addPath(pad, Offset(s * 0.07f, s * 0.1f)) }
+        drawPath(shadow, Color(0x66000000))
+        drawPath(
+            pad,
+            Brush.radialGradient(
+                listOf(Color(0xFF6B9A3E), Color(0xFF3F7230), Color(0xFF2A5424)),
+                center = c, radius = s,
+            ),
+        )
+        // Mottling: the pad is never one even green.
+        for (k in 0 until 7) {
+            val a = (k * 47 + seed * 31) % 360 * (PI / 180).toFloat()
+            val r = s * (0.25f + 0.5f * ((k * 13 + seed * 7) % 10) / 10f)
+            if (a > 0.17f && a < 6.1f) drawCircle(
+                Color(0xFF7FA94A).copy(alpha = 0.18f), radius = s * 0.2f,
+                center = Offset(c.x + cos(a) * r, c.y + sin(a) * r),
+            )
+        }
+        for (k in 0 until 16) {
+            val a = (12f + k * 21f) * (PI / 180).toFloat()
+            if (a > 6.1f) continue
+            drawLine(
+                Color(0xFFA6C97A).copy(alpha = 0.28f), c,
+                Offset(c.x + cos(a) * s * 0.93f, c.y + sin(a) * s * 0.93f), strokeWidth = s * 0.025f,
+            )
+        }
+        drawPath(pad, Color(0xFF7A3A2C).copy(alpha = 0.65f), style = Stroke(width = s * 0.05f))
+        drawCircle(
+            Brush.radialGradient(listOf(Color(0x40FFFFFF), Color.Transparent), center = Offset(c.x - s * 0.3f, c.y - s * 0.35f), radius = s * 0.5f),
+            radius = s * 0.5f, center = Offset(c.x - s * 0.3f, c.y - s * 0.35f),
+        )
+    }
+
+    /** A water lily seen from above: two rings of pointed petals around a yellow heart. */
+    private fun DrawScope.drawWaterLily(c: Offset, s: Float, t: Float) {
+        val sway = sin(t * 0.6f) * 4f
+        for (ring in 0..1) {
+            val n = 8
+            val len = s * (if (ring == 0) 1f else 0.72f)
+            val wid = len * 0.34f
+            for (k in 0 until n) {
+                val ang = k * 360f / n + ring * 22.5f + sway
+                rotate(ang, pivot = c) {
+                    val petal = Path().apply {
+                        moveTo(c.x, c.y)
+                        quadraticBezierTo(c.x + len * 0.5f, c.y - wid, c.x + len, c.y)
+                        quadraticBezierTo(c.x + len * 0.5f, c.y + wid, c.x, c.y)
+                        close()
+                    }
+                    drawPath(petal, Color(0x33000000), alpha = if (ring == 0) 1f else 0f)
+                    drawPath(
+                        petal,
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFF3EEF2), Color(0xFFFBF7FA), Color(0xFFF2B5CF)),
+                            startX = c.x, endX = c.x + len,
+                        ),
+                    )
+                    drawLine(Color(0x22906070), c, Offset(c.x + len * 0.85f, c.y), strokeWidth = s * 0.02f)
+                }
+            }
+        }
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFE27A), Color(0xFFE0A520)), center = c, radius = s * 0.2f), radius = s * 0.2f, center = c)
+        for (k in 0 until 12) {
+            val a = k * 30f * (PI / 180).toFloat()
+            drawCircle(Color(0xFFFFD447), radius = s * 0.035f, center = Offset(c.x + cos(a) * s * 0.23f, c.y + sin(a) * s * 0.23f))
         }
     }
 
