@@ -23,7 +23,7 @@
   &nbsp;&nbsp;
   <img src="docs/images/home.png" width="250" alt="The Listen screen: songs, each with a colour bar for how it sounds, and the resume player at the bottom">
   &nbsp;&nbsp;
-  <img src="docs/images/now-playing.png" width="250" alt="The Now Playing screen">
+  <img src="docs/images/now-playing.png" width="250" alt="Now Playing with the Solaris visualizer">
 </p>
 
 ---
