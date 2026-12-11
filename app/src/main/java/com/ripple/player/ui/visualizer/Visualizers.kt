@@ -45,7 +45,6 @@ interface Scene {
 }
 
 enum class VisualizerKind(val title: String, val blurb: String) {
-    HALO("Halo", "Spectrum ring around the album art; the beat sends out shockwaves."),
     SHORELINE("Shoreline", "Bass swells roll in as waves, break into foam and wash up the sand."),
     AURORA("Aurora", "Northern-light curtains shaped by the spectrum, flaring on every hit."),
     RAINFALL("Rainfall", "Each beat is a drop on a moonlit pond; real ripples cross and interfere."),
@@ -57,7 +56,6 @@ enum class VisualizerKind(val title: String, val blurb: String) {
 
     /** [preview] scenes are lighter: they run several at once in the picker. */
     fun create(preview: Boolean): Scene = when (this) {
-        HALO -> HaloScene(drawDisc = preview)
         SHORELINE -> ShorelineScene()
         AURORA -> AuroraScene(columns = if (preview) 60 else 110)
         RAINFALL -> RainfallScene(gridWidth = if (preview) 72 else 160)
@@ -69,7 +67,7 @@ enum class VisualizerKind(val title: String, val blurb: String) {
     }
 
     companion object {
-        fun fromName(name: String?): VisualizerKind = entries.firstOrNull { it.name == name } ?: HALO
+        fun fromName(name: String?): VisualizerKind = entries.firstOrNull { it.name == name } ?: SOLARIS
     }
 }
 
@@ -117,7 +115,7 @@ fun VisualizerCanvas(
 }
 
 /**
- * The Now Playing visual: the chosen scene, with the artwork inside Halo.
+ * The Now Playing visual: the chosen scene.
  * Swiping left or right switches scene and briefly shows its name.
  */
 @Composable
@@ -158,16 +156,7 @@ fun VisualizerStage(
         },
         contentAlignment = Alignment.Center,
     ) {
-        if (kind == VisualizerKind.HALO) {
-            // The ring must stay square: size it from the shorter side.
-            val side = minOf(maxWidth, maxHeight)
-            Box(Modifier.size(side), contentAlignment = Alignment.Center) {
-                VisualizerCanvas(kind, player, Modifier.fillMaxSize())
-                Artwork(model = artwork, modifier = Modifier.fillMaxSize(0.52f).clip(CircleShape))
-            }
-        } else {
-            VisualizerCanvas(kind, player, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), solarisStyle = solarisStyle, ridgelineTime = ridgelineTime)
-        }
+        VisualizerCanvas(kind, player, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), solarisStyle = solarisStyle, ridgelineTime = ridgelineTime)
 
         AnimatedVisibility(
             visible = label != null,
