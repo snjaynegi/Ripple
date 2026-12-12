@@ -8,7 +8,7 @@
 <p align="center"><b>A music and video player for Android that you can see, shape and feel.</b></p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Latest release: 0.4.5" src="https://img.shields.io/badge/release-v0.4.5-9D8CFF?style=flat-square"></a>
+  <a href="../../releases/latest"><img alt="Latest release: 0.4.6" src="https://img.shields.io/badge/release-v0.4.6-9D8CFF?style=flat-square"></a>
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3CE6D6?style=flat-square&logo=android&logoColor=white">
   <img alt="Kotlin and Jetpack Compose" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
   <img alt="Playback by Media3" src="https://img.shields.io/badge/playback-Media3-FF3AA6?style=flat-square">
@@ -50,13 +50,13 @@
   </tr>
 </table>
 
-### Eight visualizers that move with the music
+### Nine visualizers that move with the music
 
 <p align="center">
-  <img src="docs/images/visualizers.png" alt="The eight visualizers: Shoreline, Aurora, Rainfall, Ridgeline, Fireflies, Murmuration, Jellyfish and Solaris">
+  <img src="docs/images/visualizers.png" alt="The nine visualizers: Shoreline, Aurora, Rainfall, Ridgeline, Fireflies, Murmuration, Jellyfish, Solaris and Falling Meteor">
 </p>
 
-Each one listens to the song in its own way. In Shoreline the bass rolls in as waves that break into foam on the sand; in Solaris the sun flares with the bass and comets fly on the snare. Each scene is painted to look like the real thing, from moon jellies to an aurora over a mountain lake. Swipe left or right on the visual to switch, and swipe the Solaris card in the picker to choose one of its five styles, or the Ridgeline card to pick morning, evening or night.
+Each one listens to the song in its own way. In Shoreline the bass rolls in as waves that break into foam on the sand; in Solaris the sun flares with the bass and comets fly on the snare; in Falling Meteor a shooting star burns toward Earth, its trail growing with the bass, sparkling on the hi-hats and shedding pieces on the snare, until it bursts into smoke. Each scene is painted to look like the real thing, from moon jellies to an aurora over a mountain lake. Swipe left or right on the visual to switch, and swipe the Solaris card in the picker to choose one of its five styles, the Ridgeline card to pick morning, evening or night, or the Falling Meteor card to watch it fall over the night side, at dawn or over a storm.
 
 ### Songs fly, screens grow
 
@@ -88,7 +88,7 @@ Each one listens to the song in its own way. In Shoreline the bass rolls in as w
 **Music**
 - Plays every song on your phone, with lock-screen and notification controls
 - Queue: drag to reorder, swipe to remove
-- Eight live visualizers: Shoreline, Aurora, Rainfall, Ridgeline, Fireflies, Murmuration, Jellyfish and Solaris
+- Nine live visualizers: Shoreline, Aurora, Rainfall, Ridgeline, Fireflies, Murmuration, Jellyfish, Solaris and Falling Meteor
 
 **Sound**
 - Studio-style 10-band equalizer with named regions, live spectrum, whole-region control and solo

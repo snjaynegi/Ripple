@@ -22,6 +22,7 @@ import com.ripple.player.data.BloomStore
 import com.ripple.player.data.MediaRepository
 import com.ripple.player.data.VideoItem
 import com.ripple.player.playback.PlaybackService
+import com.ripple.player.ui.visualizer.MeteorStyle
 import com.ripple.player.ui.visualizer.RidgelineTime
 import com.ripple.player.ui.visualizer.SolarisStyle
 import com.ripple.player.ui.visualizer.VisualizerKind
@@ -293,6 +294,16 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         solarisStyle = style
         prefs.solarisStyle = style.name
         selectVisualizer(VisualizerKind.SOLARIS)
+    }
+
+    var meteorStyle by mutableStateOf(MeteorStyle.fromName(prefs.meteorStyle))
+        private set
+
+    /** Picking a Falling Meteor style also switches to it. */
+    fun selectMeteorStyle(style: MeteorStyle) {
+        meteorStyle = style
+        prefs.meteorStyle = style.name
+        selectVisualizer(VisualizerKind.METEOR)
     }
 
     var ridgelineTime by mutableStateOf(RidgelineTime.fromName(prefs.ridgelineTime))

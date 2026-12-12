@@ -88,6 +88,11 @@ class Prefs(context: Context) {
         get() = sp.getString("solaris_style", null)
         set(v) = sp.edit().putString("solaris_style", v).apply()
 
+    /** Name of the chosen Falling Meteor style (Night Side, Dawn Limb, Over the Storm). */
+    var meteorStyle: String?
+        get() = sp.getString("meteor_style", null)
+        set(v) = sp.edit().putString("meteor_style", v).apply()
+
     /** Name of the chosen Ridgeline time of day (Auto, Morning, Evening, Night). */
     var ridgelineTime: String?
         get() = sp.getString("ridgeline_time", null)

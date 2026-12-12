@@ -53,7 +53,8 @@ enum class VisualizerKind(val title: String, val blurb: String) {
     FIREFLIES("Fireflies", "A meadow of fireflies that slowly fall into step with the beat and flash together."),
     MURMURATION("Murmuration", "A flock of starlings that swirls with the music and scatters from a hawk on big kicks."),
     JELLYFISH("Jellyfish", "Glowing jellyfish in the deep sea, each pulsing to its own part of the sound."),
-    SOLARIS("Solaris", "A blazing sun in a nebula. Swipe the preview for 5 styles.");
+    SOLARIS("Solaris", "A blazing sun in a nebula. Swipe the preview for 5 styles."),
+    METEOR("Falling Meteor", "A meteor burning into the atmosphere above the night side of Earth. Swipe for 3 styles.");
 
     /** [preview] scenes are lighter: they run several at once in the picker. */
     fun create(preview: Boolean): Scene = when (this) {
@@ -65,6 +66,7 @@ enum class VisualizerKind(val title: String, val blurb: String) {
         MURMURATION -> MurmurationScene(count = if (preview) 260 else 900)
         JELLYFISH -> JellyfishScene(count = if (preview) 4 else 7, snowCount = if (preview) 40 else 120)
         SOLARIS -> SolarisScene(preview)
+        METEOR -> MeteorScene(preview)
     }
 
     companion object {
@@ -84,10 +86,12 @@ fun VisualizerCanvas(
     preview: Boolean = false,
     solarisStyle: SolarisStyle = SolarisStyle.SOLAR_GOLD,
     ridgelineTime: RidgelineTime = RidgelineTime.AUTO,
+    meteorStyle: MeteorStyle = MeteorStyle.NIGHT,
 ) {
     val scene = remember(kind, preview) { kind.create(preview) }
     (scene as? SolarisScene)?.style = solarisStyle
     (scene as? RidgelineScene)?.time = ridgelineTime
+    (scene as? MeteorScene)?.style = meteorStyle
     val frame = remember { AudioFrame() }
     val features = remember { AudioFeatures() }
     val synthetic = remember { SyntheticAudio() }
@@ -130,6 +134,7 @@ fun VisualizerStage(
     modifier: Modifier = Modifier,
     solarisStyle: SolarisStyle = SolarisStyle.SOLAR_GOLD,
     ridgelineTime: RidgelineTime = RidgelineTime.AUTO,
+    meteorStyle: MeteorStyle = MeteorStyle.NIGHT,
 ) {
     val cycle by rememberUpdatedState(onCycle)
     var label by remember { mutableStateOf<String?>(null) }
@@ -159,7 +164,7 @@ fun VisualizerStage(
         },
         contentAlignment = Alignment.Center,
     ) {
-        VisualizerCanvas(kind, player, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), solarisStyle = solarisStyle, ridgelineTime = ridgelineTime)
+        VisualizerCanvas(kind, player, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), solarisStyle = solarisStyle, ridgelineTime = ridgelineTime, meteorStyle = meteorStyle)
 
         AnimatedVisibility(
             visible = label != null,

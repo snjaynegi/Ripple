@@ -49,6 +49,8 @@ fun VisualizerPicker(
     onSelectSolarisStyle: (SolarisStyle) -> Unit = {},
     ridgelineTime: RidgelineTime = RidgelineTime.AUTO,
     onSelectRidgelineTime: (RidgelineTime) -> Unit = {},
+    meteorStyle: MeteorStyle = MeteorStyle.NIGHT,
+    onSelectMeteorStyle: (MeteorStyle) -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
@@ -72,6 +74,10 @@ fun VisualizerPicker(
                         if (kind == VisualizerKind.SOLARIS) {
                             StyledCard(kind, kind == selected, SolarisStyle.entries, solarisStyle, { it.title }, onSelectSolarisStyle, modifier) { s ->
                                 VisualizerCanvas(kind, player = null, modifier = Modifier.fillMaxSize(), preview = true, solarisStyle = s)
+                            }
+                        } else if (kind == VisualizerKind.METEOR) {
+                            StyledCard(kind, kind == selected, MeteorStyle.entries, meteorStyle, { it.title }, onSelectMeteorStyle, modifier) { s ->
+                                VisualizerCanvas(kind, player = null, modifier = Modifier.fillMaxSize(), preview = true, meteorStyle = s)
                             }
                         } else if (kind == VisualizerKind.RIDGELINE) {
                             StyledCard(kind, kind == selected, RidgelineTime.entries, ridgelineTime, { it.title }, onSelectRidgelineTime, modifier) { s ->
