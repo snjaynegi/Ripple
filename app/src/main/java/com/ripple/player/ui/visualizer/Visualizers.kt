@@ -27,6 +27,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -108,7 +109,9 @@ fun VisualizerCanvas(
         }
     }
 
-    Canvas(modifier) {
+    // Scenes may draw past their edges (Ridgeline's nearest ranges are wider than the view).
+    // Clip, or a neighbouring page in a pager shows them over its own picture.
+    Canvas(modifier.clipToBounds()) {
         @Suppress("UNUSED_EXPRESSION") tick // redraw every frame
         with(scene) { render(frame, clock[0]) }
     }
