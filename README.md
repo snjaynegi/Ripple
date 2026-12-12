@@ -8,7 +8,7 @@
 <p align="center"><b>A music and video player for Android that you can see, shape and feel.</b></p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Latest release: 0.4.3" src="https://img.shields.io/badge/release-v0.4.3-9D8CFF?style=flat-square"></a>
+  <a href="../../releases/latest"><img alt="Latest release: 0.4.4" src="https://img.shields.io/badge/release-v0.4.4-9D8CFF?style=flat-square"></a>
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3CE6D6?style=flat-square&logo=android&logoColor=white">
   <img alt="Kotlin and Jetpack Compose" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
   <img alt="Playback by Media3" src="https://img.shields.io/badge/playback-Media3-FF3AA6?style=flat-square">
