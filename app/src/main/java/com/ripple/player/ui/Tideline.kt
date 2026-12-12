@@ -738,12 +738,16 @@ private fun ClipsRow(count: Int, onClick: () -> Unit) {
     }
 }
 
-/** Everything kept out of the song list, on its own screen. */
+/** Everything kept out of the song list, on its own screen, with the same dock as home. */
 @Composable
-fun FragmentsScreen(vm: MusicViewModel, onClose: () -> Unit) {
+fun FragmentsScreen(vm: MusicViewModel, anchors: DockAnchors, onOpenNowPlaying: () -> Unit, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val fragments by vm.fragments.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().background(Tide.Ground).statusBarsPadding()) {
+    val videos by vm.videos.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val bottomPad = DockClearance + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(Modifier.fillMaxSize().background(Tide.Ground)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(start = 4.dp, end = 24.dp, top = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Tide.Ink)
@@ -754,23 +758,43 @@ fun FragmentsScreen(vm: MusicViewModel, onClose: () -> Unit) {
             }
         }
         HorizontalDivider(thickness = 1.dp, color = Tide.Line)
-        if (fragments.isEmpty()) return EmptyMessage("No voice notes or clips.")
-        LazyColumn(
-            contentPadding = PaddingValues(
-                top = 8.dp,
-                bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-            )
-        ) {
-            itemsIndexed(fragments, key = { _, s -> s.id }) { i, song ->
-                SongRow(
-                    song = song,
-                    bloom = vm.blooms[song.id],
-                    current = song.id.toString() == vm.nowPlaying.mediaId,
-                    playing = vm.nowPlaying.isPlaying,
-                    onClick = { vm.playSongs(fragments, i) },
-                )
+        if (fragments.isEmpty()) {
+            EmptyMessage("No voice notes or clips.")
+        } else {
+            LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = bottomPad)) {
+                itemsIndexed(fragments, key = { _, s -> s.id }) { i, song ->
+                    SongRow(
+                        song = song,
+                        bloom = vm.blooms[song.id],
+                        current = song.id.toString() == vm.nowPlaying.mediaId,
+                        playing = vm.nowPlaying.isPlaying,
+                        flying = anchors.flight?.song?.id == song.id,
+                        onClick = { from ->
+                            if (from != Rect.Zero) anchors.flight = Flight(song, vm.blooms[song.id], from)
+                            vm.playSongs(fragments, i)
+                        },
+                    )
+                }
             }
         }
+    }
+        // Fades the list out under the dock.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(bottomPad)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Tide.Ground.copy(alpha = 0.92f))))
+        )
+        ResumeDock(
+            vm = vm,
+            videos = videos,
+            anchors = anchors,
+            onOpenNowPlaying = onOpenNowPlaying,
+            onOpenVideo = { uri, _ -> context.startActivity(Intent(context, VideoPlayerActivity::class.java).setData(uri)) },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        FlightLayer(anchors)
     }
 }
 

@@ -142,7 +142,7 @@ private fun RippleScreens(vm: MusicViewModel) {
             enter = slideInHorizontally { it },
             exit = slideOutHorizontally { it },
         ) {
-            FragmentsScreen(vm, onClose = { showFragments = false })
+            FragmentsScreen(vm, anchors, onOpenNowPlaying = { showNowPlaying = true }, onClose = { showFragments = false })
         }
         if (nowPlayingShown) {
             Box(
